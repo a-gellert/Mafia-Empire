@@ -1,0 +1,115 @@
+-- Единственный интерфейсный компонент: пересобирает слои, когда сменилось состояние, и раздаёт ввод.
+local K = require("src.ui.kit")
+local V = require("src.ui.view")
+local app = require("src.app")
+local hud = require("src.ui.hud")
+local screens = require("src.ui.screens")
+local audio = require("src.platform.audio")
+local cam = require("src.view.camera")
+local shown = {}
+
+local function rebuild(all)
+	K.min_text = app.touch and V.win_h / (app.dpr or 1) < 620 and 27 or 0
+	if app.screen ~= "play" or not app.W then return end
+	if all or shown.screen ~= "play" or shown.touch ~= app.touch or shown.lang ~= require("src.platform.i18n").lang or shown.W ~= app.W or shown.stage ~= app.W.gangs.player.stage then
+		hud.build()
+		shown.touch, shown.lang, shown.W, shown.stage = app.touch, require("src.platform.i18n").lang, app.W, app.W.gangs.player.stage
+		all = true
+	end
+	if not app.popup then app.sure = nil end
+	if all or app.popup ~= shown.popup or app.rev ~= shown.rev then
+		local fresh = app.popup ~= shown.popup
+		K.close("popup")
+		if app.popup and screens[app.popup] then
+			screens[app.popup]()
+			if fresh then K.fade_in(K.groups.popup.node, 0.01) K.slide(K.groups.popup.node, 0, -40, 0.16) end
+		end
+	end
+	shown.screen, shown.popup, shown.rev = app.screen, app.popup, app.rev
+	K.report()
+end
+
+function init(self)
+	msg.post(".", "acquire_input_focus")
+	V.update(window.get_size())
+	K.init()
+	K.click = function() audio.play("click") end
+	K.deny = function() audio.play("deny") end
+end
+
+local hot, mx, my = {}, 0, 0
+local held = {}
+
+local function steer()
+	if app.force then app.input.x, app.input.z = app.force.x, app.force.z return end
+	if hud.finger then return end
+	local x = (held.right and 1 or 0) - (held.left and 1 or 0) + (held.gx or 0)
+	local z = (held.down and 1 or 0) - (held.up and 1 or 0) + (held.gz or 0)
+	local l = math.sqrt(x * x + z * z)
+	if l > 1 then x, z = x / l, z / l end
+	app.input.x, app.input.z = x, z
+end
+
+function update(self, dt)
+	if V.update(window.get_size()) then
+		K.layout()
+		rebuild(true)
+	elseif app.screen ~= shown.screen or app.rev ~= shown.rev or app.popup ~= shown.popup or app.touch ~= shown.touch or app.W ~= shown.W then rebuild() end
+	if app.no_gui ~= shown.no_gui then shown.no_gui = app.no_gui gui.set_enabled(K.root, not app.no_gui) end
+	if app.screen == "play" then hud.tick(dt) steer() end
+end
+
+local H = {}
+for _, n in ipairs({ "up", "down", "left", "right", "use", "car", "volley", "map", "crew", "garage", "esc", "a1", "a2", "a3" }) do H[hash(n)] = n end
+local TOUCH, MULTI, WUP, WDN = hash("touch"), hash("multi"), hash("wheel_up"), hash("wheel_down")
+local GP = { [hash("gp_left")] = { "gx", -1 }, [hash("gp_right")] = { "gx", 1 }, [hash("gp_up")] = { "gz", -1 }, [hash("gp_down")] = { "gz", 1 } }
+local WINDOW = { map = "map", crew = "crew", garage = "cars" }
+
+local function press(n)
+	if n == "esc" then app.send("popup", not app.popup and "settings" or nil)
+	elseif WINDOW[n] then app.send("popup", app.popup ~= WINDOW[n] and WINDOW[n] or nil)
+	elseif app.popup then return
+	elseif n == "use" then if not hud.act(1) then app.send("car") end
+	elseif n == "car" then app.send("car")
+	elseif n == "volley" then app.send("volley")
+	elseif n == "a1" or n == "a2" or n == "a3" then hud.act(tonumber(n:sub(2))) end
+end
+
+function on_input(self, id, a)
+	if id == MULTI then
+		if not app.touch then app.touch = true held = {} end
+		for _, p in ipairs(a.touch) do
+			local x, y = V.point(p.x, p.y)
+			local phase = p.pressed and "down" or p.released and "up" or "move"
+			if phase == "down" then
+				if K.pointer("down", x, y) then hot[p.id] = "ui" else hot[p.id] = "stick" if not app.popup then hud.stick("down", p.id, x, y) end end
+			elseif hot[p.id] == "ui" then K.pointer(phase, x, y)
+			elseif hot[p.id] == "stick" then hud.stick(phase, p.id, x, y) end
+			if phase == "up" then hot[p.id] = nil end
+		end
+		return true
+	end
+	if app.touch and (id == TOUCH or id == nil) then return true end
+	local x, y = V.point(a.x or 0, a.y or 0)
+	if id == nil then
+		mx, my = x, y
+		if hot.mouse then K.pointer("move", x, y) end
+		return true
+	end
+	if id == TOUCH then
+		if a.pressed then hot.mouse = K.pointer("down", x, y)
+		elseif a.released then if hot.mouse then K.pointer("up", x, y) end hot.mouse = nil end
+		return true
+	end
+	if id == WUP or id == WDN then
+		if a.value and a.value > 0 and (a.pressed or a.repeated) and not K.wheel(mx, my, id == WUP and -1 or 1) and not app.popup then cam.zoom = math.max(0.75, math.min(1.7, cam.zoom * (id == WUP and 0.92 or 1.09))) end
+		return true
+	end
+	local g = GP[id]
+	if g then held[g[1]] = a.released and 0 or (a.value or 0) > 0.18 and a.value * g[2] or 0 return true end
+	local n = H[id]
+	if n == "up" or n == "down" or n == "left" or n == "right" then
+		if a.pressed then held[n] = true if app.touch then app.touch = false hud.release() end elseif a.released then held[n] = nil end
+	elseif n and a.pressed then press(n) end
+	return true
+end

@@ -1,0 +1,225 @@
+images {
+  image: "/art/ui/ui/panel.png"
+}
+images {
+  image: "/art/ui/ui/card.png"
+}
+images {
+  image: "/art/ui/ui/card_on.png"
+}
+images {
+  image: "/art/ui/ui/plate.png"
+}
+images {
+  image: "/art/ui/ui/paper.png"
+}
+images {
+  image: "/art/ui/ui/btn_main.png"
+}
+images {
+  image: "/art/ui/ui/btn_dark.png"
+}
+images {
+  image: "/art/ui/ui/btn_red.png"
+}
+images {
+  image: "/art/ui/ui/btn_green.png"
+}
+images {
+  image: "/art/ui/ui/btn_off.png"
+}
+images {
+  image: "/art/ui/ui/bar_bg.png"
+}
+images {
+  image: "/art/ui/ui/bar.png"
+}
+images {
+  image: "/art/ui/ui/white.png"
+}
+images {
+  image: "/art/ui/ui/round.png"
+}
+images {
+  image: "/art/ui/ui/soft.png"
+}
+images {
+  image: "/art/ui/ui/ring.png"
+}
+images {
+  image: "/art/ui/ui/glow.png"
+}
+images {
+  image: "/art/ui/ui/pin.png"
+}
+images {
+  image: "/art/ui/ui/pip.png"
+}
+images {
+  image: "/art/ui/ui/pointer.png"
+}
+images {
+  image: "/art/ui/ui/fan.png"
+}
+images {
+  image: "/art/ui/ui/pad_ring.png"
+}
+images {
+  image: "/art/ui/ui/pad_cap.png"
+}
+images {
+  image: "/art/ui/ui/pad_red.png"
+}
+images {
+  image: "/art/ui/ui/pad_dark.png"
+}
+images {
+  image: "/art/ui/ui/i_gear.png"
+}
+images {
+  image: "/art/ui/ui/i_close.png"
+}
+images {
+  image: "/art/ui/ui/i_check.png"
+}
+images {
+  image: "/art/ui/ui/i_plus.png"
+}
+images {
+  image: "/art/ui/ui/i_minus.png"
+}
+images {
+  image: "/art/ui/ui/i_money.png"
+}
+images {
+  image: "/art/ui/ui/i_up.png"
+}
+images {
+  image: "/art/ui/ui/i_home.png"
+}
+images {
+  image: "/art/ui/ui/i_flag.png"
+}
+images {
+  image: "/art/ui/ui/i_star.png"
+}
+images {
+  image: "/art/ui/ui/i_badge.png"
+}
+images {
+  image: "/art/ui/ui/i_shield.png"
+}
+images {
+  image: "/art/ui/ui/i_heart.png"
+}
+images {
+  image: "/art/ui/ui/i_letter.png"
+}
+images {
+  image: "/art/ui/ui/i_alert.png"
+}
+images {
+  image: "/art/ui/ui/i_lock.png"
+}
+images {
+  image: "/art/ui/ui/i_map.png"
+}
+images {
+  image: "/art/ui/ui/i_crew.png"
+}
+images {
+  image: "/art/ui/ui/i_boss.png"
+}
+images {
+  image: "/art/ui/ui/i_car.png"
+}
+images {
+  image: "/art/ui/ui/i_sound.png"
+}
+images {
+  image: "/art/ui/ui/i_music.png"
+}
+images {
+  image: "/art/ui/ui/i_shake.png"
+}
+images {
+  image: "/art/ui/ui/i_lang.png"
+}
+images {
+  image: "/art/ui/ui/i_retry.png"
+}
+images {
+  image: "/art/ui/ui/i_volley.png"
+}
+images {
+  image: "/art/ui/ui/i_exit.png"
+}
+images {
+  image: "/art/ui/ui/i_enter.png"
+}
+images {
+  image: "/art/ui/ui/i_fist.png"
+}
+images {
+  image: "/art/ui/ui/i_hand.png"
+}
+images {
+  image: "/art/ui/ui/i_pistol.png"
+}
+images {
+  image: "/art/ui/ui/i_tommy.png"
+}
+images {
+  image: "/art/ui/ui/i_shotgun.png"
+}
+images {
+  image: "/art/ui/ui/i_bat.png"
+}
+images {
+  image: "/art/ui/ui/i_kiosk.png"
+}
+images {
+  image: "/art/ui/ui/i_barber.png"
+}
+images {
+  image: "/art/ui/ui/i_bar.png"
+}
+images {
+  image: "/art/ui/ui/i_garage.png"
+}
+images {
+  image: "/art/ui/ui/i_restaurant.png"
+}
+images {
+  image: "/art/ui/ui/i_warehouse.png"
+}
+images {
+  image: "/art/ui/ui/i_casino.png"
+}
+images {
+  image: "/art/ui/ui/i_hotel.png"
+}
+images {
+  image: "/art/ui/ui/i_port.png"
+}
+images {
+  image: "/art/ui/ui/v_jalopy.png"
+}
+images {
+  image: "/art/ui/ui/v_sedan.png"
+}
+images {
+  image: "/art/ui/ui/v_van.png"
+}
+images {
+  image: "/art/ui/ui/v_roadster.png"
+}
+images {
+  image: "/art/ui/ui/v_limo.png"
+}
+images {
+  image: "/art/ui/ui/logo.png"
+}
+margin: 0
+extrude_borders: 2
+inner_padding: 1

@@ -1,0 +1,45 @@
+#version 140
+// Дом и мелочи улицы. anim: x занято ли (флаг), y уровень 1..3, z подпрыгивание при захвате, w — окна горят у доли домов
+#include "/art/materials/in.glsl"
+out mediump vec3 var_normal;
+out highp vec3 var_world;
+out highp vec3 var_eye;
+out mediump vec4 var_color;
+out mediump vec4 var_tint;
+out mediump float var_fog;
+uniform vs_uniforms
+{
+    highp mat4 mtx_view;
+    highp mat4 mtx_proj;
+    highp vec4 time;
+    mediump vec4 fog_color;
+    highp vec4 fog_params;
+};
+#include "/art/materials/fog.glsl"
+void main()
+{
+    vec3 p = position.xyz;
+    vec3 n = normal;
+    int part = int(texcoord0.x + 0.5);
+    if (part == 9) {
+        vec3 piv = pivot_of();
+        float d = p.x - piv.x;
+        float a = time.x * 5.0 - d * 3.2 + piv.x;
+        p.z += sin(a) * 0.16 * d;
+        p.y += cos(a) * 0.05 * d;
+        n = normalize(vec3(-cos(a) * 0.4, 0.0, 1.0));
+        p = mix(piv, p, anim.x);
+    } else if ((part == 11 && anim.y < 1.5) || (part == 12 && anim.y < 2.5)) p = vec3(0.0);
+    p.y *= 1.0 + anim.z;
+    p.xz *= 1.0 - anim.z * 0.3;
+    vec4 w = mtx_world * vec4(p, 1.0);
+    var_eye = eye_of(mtx_view);
+    var_normal = mat3(mtx_world) * n;
+    var_world = w.xyz;
+    var_fog = haze(w.xyz, var_eye);
+    var_color = painted(floor(color.a * 7.0 + 0.5));
+    // в каждом окне свой свет: одни горят, другие нет
+    float h = fract(sin(dot(floor(p.xy * vec2(0.45, 0.34)) + mtx_world[3].xz, vec2(12.9898, 78.233))) * 43758.5453);
+    var_tint = vec4(tint.rgb, var_color.a == 4.0 ? step(h, 0.62) : tint.a);
+    gl_Position = mtx_proj * (mtx_view * w);
+}

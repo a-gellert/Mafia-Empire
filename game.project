@@ -1,0 +1,68 @@
+[bootstrap]
+main_collection = /app/main.collectionc
+render = /app/game.renderc
+
+[script]
+shared_state = 1
+
+[display]
+width = 1920
+height = 1080
+high_dpi = 1
+samples = 4
+vsync = 1
+
+[engine]
+max_time_step = 0.1
+
+[render]
+clear_color_red = 0.86
+clear_color_green = 0.78
+clear_color_blue = 0.68
+clear_color_alpha = 1
+
+[graphics]
+default_texture_min_filter = linear
+default_texture_mag_filter = linear
+texture_profiles = /art/game.texture_profiles
+
+[input]
+game_binding = /app/game.input_bindingc
+
+[collection]
+max_instances = 3072
+
+[model]
+max_count = 2048
+split_meshes = 1
+
+[factory]
+max_count = 128
+
+[sound]
+max_component_count = 64
+max_sound_instances = 32
+max_sound_data = 64
+max_sound_buffers = 32
+max_sound_sources = 24
+
+[gui]
+max_count = 4
+max_animation_count = 1024
+
+[html5]
+htmlfile = /webres/web/engine_template.html
+scale_mode = stretch
+wasm_streaming = 1
+show_fullscreen_button = 0
+show_made_with_defold = 0
+
+[native_extension]
+app_manifest = /app/game.appmanifest
+
+[project]
+title = Mafia Empire
+version = 0.1.0
+bundle_resources = /webres
+texture_profiles = /art/game.texture_profiles
+dependencies#0 = https://github.com/playgama/bridge-defold/archive/refs/tags/v2.5.0.zip

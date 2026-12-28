@@ -1,0 +1,6 @@
+mesh: "/art/models/cars/c_sedan.glb"
+name: "{{NAME}}"
+materials {
+  name: "default"
+  material: "/art/materials/car.material"
+}

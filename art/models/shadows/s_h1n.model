@@ -1,0 +1,6 @@
+mesh: "/art/models/shadows/s_h1n.glb"
+name: "{{NAME}}"
+materials {
+  name: "default"
+  material: "/art/materials/shade.material"
+}

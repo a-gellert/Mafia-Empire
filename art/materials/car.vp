@@ -1,0 +1,42 @@
+#version 140
+// Машина. anim: x поворот колёс от хода, y руль (радианы), z крен, w клевок носом
+#include "/art/materials/in.glsl"
+out mediump vec3 var_normal;
+out highp vec3 var_view;
+out mediump vec4 var_color;
+out mediump vec4 var_tint;
+out mediump float var_fog;
+uniform vs_uniforms
+{
+    highp mat4 mtx_view;
+    highp mat4 mtx_proj;
+    mediump vec4 fog_color;
+    highp vec4 fog_params;
+};
+#include "/art/materials/fog.glsl"
+void main()
+{
+    vec3 p = position.xyz;
+    vec3 n = normal;
+    int part = int(texcoord0.x + 0.5);
+    if (part > 0) {
+        vec3 piv = pivot_of();
+        mat3 m = rx(anim.x);
+        if (part < 3) m = ry(anim.y) * m;
+        p = piv + m * (p - piv);
+        n = m * n;
+    } else {
+        mat3 m = rz(anim.z) * rx(anim.w);
+        vec3 piv = vec3(0.0, 0.5, 0.0);
+        p = piv + m * (p - piv);
+        n = m * n;
+    }
+    vec4 w = mtx_world * vec4(p, 1.0);
+    vec3 eye = eye_of(mtx_view);
+    var_normal = mat3(mtx_world) * n;
+    var_view = eye - w.xyz;
+    var_fog = haze(w.xyz, eye);
+    var_color = painted(floor(color.a * 7.0 + 0.5));
+    var_tint = tint;
+    gl_Position = mtx_proj * (mtx_view * w);
+}

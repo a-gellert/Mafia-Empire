@@ -1,0 +1,6 @@
+mesh: "/art/models/ground/g_water.glb"
+name: "{{NAME}}"
+materials {
+  name: "default"
+  material: "/art/materials/water.material"
+}

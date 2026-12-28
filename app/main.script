@@ -1,0 +1,156 @@
+-- Запуск и команды интерфейса. Сама партия — src/game/game.lua, правила — src/core.
+local app = require("src.app")
+local game = require("src.game.game")
+local portal = require("src.platform.portal")
+local audio = require("src.platform.audio")
+local save = require("src.platform.save")
+local i18n = require("src.platform.i18n")
+local bridge = require("src.platform.test_bridge")
+local eco = require("src.core.economy")
+local cars = require("src.core.cars")
+local cam = require("src.view.camera")
+local test = require("src.game.test_commands")
+local cmd = {}
+
+local function settings()
+	audio.configure(save.settings)
+	cam.shake_on = save.settings.shake
+	i18n.set(save.settings.lang or portal.get_language())
+end
+
+-- ================================================================== КОМАНДЫ
+function cmd.act(a) game.act(a[1], a[2]) end
+function cmd.why(a) game.refuse(a[1], a[2]) end
+function cmd.popup(name)
+	app.popup, app.pick = name, nil
+	app.redraw()
+	if name then portal.gameplay_stop() audio.quiet() else portal.gameplay_start() end
+end
+function cmd.pick(i) app.pick = i app.redraw() end
+function cmd.volley() if not game.W:volley_now() then audio.play("deny") end end
+function cmd.car()
+	local W = game.W
+	if W.boss.car then game.act("exit") elseif cars.near(W) then game.act("enter") else cmd.call() end
+end
+function cmd.call(kind)
+	local ok, why = cars.call(game.W, kind)
+	if not ok then game.refuse(why) elseif app.popup == "cars" then cmd.popup(nil) end
+	app.redraw()
+end
+function cmd.buy_car(kind)
+	local ok, why = eco.buy_car(game.W, kind)
+	if ok then cars.call(game.W, kind) else game.refuse(why) end
+	app.redraw()
+end
+function cmd.hire(role)
+	local W = game.W
+	local ok, m = eco.hire(W, "player", role)
+	if ok then
+		W:join(m)
+		audio.play("buy")
+		app.note(i18n.t("n_new_man", game.name(m)), "i_crew", "good")
+		game.dirty = true
+	else
+		local _, why, _, need = eco.can_hire(W, "player", role)
+		game.refuse(why, need)
+	end
+	app.redraw()
+end
+function cmd.man(m)
+	local W = game.W
+	local ok, why
+	if m.state == "squad" then ok = W:dismiss(m) else ok, why = W:join(m) end
+	if ok then audio.play("click") else game.refuse(why) end
+	app.redraw()
+end
+function cmd.post(i) local ok, why = game.W:post(i) if ok then audio.play("click") else game.refuse(why) end app.redraw() end
+function cmd.unpost(i) local ok, why = game.W:unpost(i) if ok then audio.play("click") else game.refuse(why) end app.redraw() end
+function cmd.upgrade(i) local ok, why = eco.upgrade(game.W, "player", i) if not ok then game.refuse(why) end app.redraw() end
+function cmd.set(a)
+	save.settings[a[1]] = a[2]
+	settings()
+	game.store()
+	app.redraw()
+end
+function cmd.restart() app.popup = nil game.restart() app.redraw() end
+
+-- ==================================================================== ЗАПУСК
+local function boot(data, at)
+	settings()
+	game.start(data, at)
+	app.screen = "play"
+	app.redraw()
+	timer.delay(0.1, false, function() portal.game_ready() portal.gameplay_start() end)
+end
+
+function init(self)
+	math.randomseed(os.time())
+	msg.post("/camera#camera", "acquire_camera_focus")
+	bridge.init()
+	if html5 then
+		app.touch = html5.run("('ontouchstart' in window || navigator.maxTouchPoints > 0) && matchMedia('(pointer: coarse)').matches ? '1' : '0'") == "1"
+		app.dpr = tonumber(html5.run("window.devicePixelRatio || 1")) or 1
+	else
+		local n = sys.get_sys_info().system_name
+		app.touch = n == "Android" or n == "iPhone OS"
+	end
+	portal.on_pause = function() if game.W and not app.popup then cmd.popup("settings") end end
+	window.set_listener(function(_, ev)
+		if ev == window.WINDOW_EVENT_FOCUS_LOST then audio.set_hidden(true) app.hidden = true if game.W then game.store() end
+		elseif ev == window.WINDOW_EVENT_FOCUS_GAINED then audio.set_hidden(false) app.hidden = nil end
+	end)
+	portal.init()
+	local left, started, data, at = 2, false, nil, nil
+	local function go_on()
+		left = left - 1
+		if left <= 0 and not started then started = true boot(data, at) end
+	end
+	save.load(function(w, when) if not started then data, at = w, when end go_on() end)
+	portal.sync_time(go_on)
+	timer.delay(8, false, function() left = 0 go_on() end)
+end
+
+-- вкладку прятали: мир ждёт за окном настроек, пока игрок не вернётся
+local look = 0
+local function away(dt)
+	look = look + dt
+	if not html5 or look < 0.25 then return end
+	look = 0
+	if html5.run("window.pageAway ? (window.pageAway = 0, '1') : '0'") == "1" then
+		game.store()
+		if not app.popup then cmd.popup("settings") end
+	end
+end
+
+-- слабое устройство: после пяти медленных секунд картинка становится мельче, не больше двух раз
+local lag, lows = 0, 0
+local function watch(dt)
+	if not html5 or lows >= 2 or app.popup or sys.get_engine_info().is_debug then return end
+	lag = dt > 1 / 28 and dt < 0.4 and lag + dt or math.max(0, lag - dt * 2)
+	if lag < 5 then return end
+	lag, lows = 0, lows + 1
+	local d = tonumber(html5.run("window.pageLow ? window.pageLow() : '0'")) or 0
+	if d > 0 then app.dpr = d else lows = 2 end
+end
+
+local function report()
+	local W = game.W
+	if not W then return { ready = false, screen = app.screen } end
+	local p, b = W.gangs.player, W.boss
+	return { ready = app.screen == "play", screen = app.screen, popup = app.popup or "", money = math.floor(p.money), income = p.income or 0, stage = p.stage, biz = eco.count(W, "player"), men = #p.members, squad = #W:members("player", "squad"),
+		x = b.x, z = b.z, hp = b.hp, car = b.car ~= nil, v = b.car and b.car.v or 0, place = game.place or 0, heat = p.heat, units = #W.units, cars = #W.cars, raids = #W.raids, t = W.t, fps = app.fps or 0, job = W.job ~= nil, lang = i18n.lang, touch = app.touch or false,
+		objects = require("src.view.models").count }
+end
+
+function update(self, dt)
+	for _, q in ipairs(app.take()) do local f = cmd[q[1]] if f and game.W then f(q[2]) end end
+	audio.update(math.min(dt, 0.1))
+	app.fps = (app.fps or 60) * 0.95 + 0.05 / math.max(dt, 0.001)
+	if app.screen == "play" then
+		away(dt)
+		watch(dt)
+		local w, h = window.get_size()
+		game.update(math.min(dt, 0.1), h > 0 and w / h or 1.78, app.popup ~= nil or app.hidden or portal.ad_active())
+	end
+	bridge.update(dt, report, function(line) test.run(line, game, cmd) end)
+end

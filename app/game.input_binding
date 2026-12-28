@@ -1,0 +1,136 @@
+key_trigger {
+  input: KEY_W
+  action: "up"
+}
+key_trigger {
+  input: KEY_UP
+  action: "up"
+}
+key_trigger {
+  input: KEY_S
+  action: "down"
+}
+key_trigger {
+  input: KEY_DOWN
+  action: "down"
+}
+key_trigger {
+  input: KEY_A
+  action: "left"
+}
+key_trigger {
+  input: KEY_LEFT
+  action: "left"
+}
+key_trigger {
+  input: KEY_D
+  action: "right"
+}
+key_trigger {
+  input: KEY_RIGHT
+  action: "right"
+}
+key_trigger {
+  input: KEY_E
+  action: "use"
+}
+key_trigger {
+  input: KEY_ENTER
+  action: "use"
+}
+key_trigger {
+  input: KEY_F
+  action: "car"
+}
+key_trigger {
+  input: KEY_SPACE
+  action: "volley"
+}
+key_trigger {
+  input: KEY_M
+  action: "map"
+}
+key_trigger {
+  input: KEY_TAB
+  action: "map"
+}
+key_trigger {
+  input: KEY_C
+  action: "crew"
+}
+key_trigger {
+  input: KEY_G
+  action: "garage"
+}
+key_trigger {
+  input: KEY_ESC
+  action: "esc"
+}
+key_trigger {
+  input: KEY_P
+  action: "esc"
+}
+key_trigger {
+  input: KEY_1
+  action: "a1"
+}
+key_trigger {
+  input: KEY_2
+  action: "a2"
+}
+key_trigger {
+  input: KEY_3
+  action: "a3"
+}
+mouse_trigger {
+  input: MOUSE_BUTTON_LEFT
+  action: "touch"
+}
+mouse_trigger {
+  input: MOUSE_WHEEL_UP
+  action: "wheel_up"
+}
+mouse_trigger {
+  input: MOUSE_WHEEL_DOWN
+  action: "wheel_down"
+}
+touch_trigger {
+  input: TOUCH_MULTI
+  action: "multi"
+}
+gamepad_trigger {
+  input: GAMEPAD_LSTICK_LEFT
+  action: "gp_left"
+}
+gamepad_trigger {
+  input: GAMEPAD_LSTICK_RIGHT
+  action: "gp_right"
+}
+gamepad_trigger {
+  input: GAMEPAD_LSTICK_UP
+  action: "gp_up"
+}
+gamepad_trigger {
+  input: GAMEPAD_LSTICK_DOWN
+  action: "gp_down"
+}
+gamepad_trigger {
+  input: GAMEPAD_RPAD_DOWN
+  action: "use"
+}
+gamepad_trigger {
+  input: GAMEPAD_RPAD_LEFT
+  action: "volley"
+}
+gamepad_trigger {
+  input: GAMEPAD_RPAD_UP
+  action: "car"
+}
+gamepad_trigger {
+  input: GAMEPAD_RPAD_RIGHT
+  action: "esc"
+}
+gamepad_trigger {
+  input: GAMEPAD_START
+  action: "map"
+}

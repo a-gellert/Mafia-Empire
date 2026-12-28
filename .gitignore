@@ -1,0 +1,9 @@
+/.editor_settings
+/.internal
+/build
+/dist
+/captures
+.DS_Store
+Thumbs.db
+__pycache__/
+*.zip

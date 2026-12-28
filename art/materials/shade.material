@@ -1,0 +1,23 @@
+name: "shade"
+tags: "shade"
+vertex_program: "/art/materials/shade.vp"
+fragment_program: "/art/materials/shade.fp"
+vertex_space: VERTEX_SPACE_LOCAL
+vertex_constants {
+  name: "mtx_view"
+  type: CONSTANT_TYPE_VIEW
+}
+vertex_constants {
+  name: "mtx_proj"
+  type: CONSTANT_TYPE_PROJECTION
+}
+fragment_constants {
+  name: "shade_color"
+  type: CONSTANT_TYPE_USER
+  value {
+    x: 0.16
+    y: 0.1
+    z: 0.24
+    w: 0.42
+  }
+}

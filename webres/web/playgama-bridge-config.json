@@ -1,0 +1,10 @@
+{
+  "$schema": "https://bridge.playgama.com/v2/stable/schema.json",
+  "device": { "useBuiltInOrientationPopup": false, "supportedOrientations": ["landscape", "portrait"] },
+  "platforms": { "yandex": { "useSignedData": false, "sendAnalyticsEvents": true }, "crazy_games": { "isSandbox": false, "useUserToken": false }, "vk": { "sendAnalyticsEvents": true }, "poki": {} },
+  "advertisement": { "banner": {}, "interstitial": { "preloadOnStart": true }, "rewarded": { "preloadOnStart": true }, "useBuiltInErrorPopup": false },
+  "leaderboards": [],
+  "sendAnalyticsEvents": true,
+  "disableLoadingLogo": true,
+  "payments": []
+}

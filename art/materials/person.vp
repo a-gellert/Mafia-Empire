@@ -1,0 +1,65 @@
+#version 140
+// Человек целиком в одной модели: ноги, руки и голова крутятся здесь, поэтому десятки людей рисуются одним вызовом.
+// anim: x фаза шага, y размах 0..1, z прицел 0..1 (больше 1 — отдача), w оружие (0 нет, 1 пистолет, 2 автомат, 3 дробовик, 4 бита)
+#include "/art/materials/in.glsl"
+out mediump vec3 var_normal;
+out highp vec3 var_view;
+out mediump vec4 var_color;
+out mediump vec4 var_tint;
+out mediump float var_fog;
+uniform vs_uniforms
+{
+    highp mat4 mtx_view;
+    highp mat4 mtx_proj;
+    highp vec4 time;
+    mediump vec4 fog_color;
+    highp vec4 fog_params;
+};
+#include "/art/materials/fog.glsl"
+void main()
+{
+    vec3 p = position.xyz;
+    vec3 n = normal;
+    int part = int(texcoord0.x + 0.5);
+    float ph = anim.x, gait = anim.y, aim = anim.z;
+    int gun = int(anim.w + 0.5);
+    float breath = sin(time.x * 2.1 + mtx_world[3].x * 3.0 + mtx_world[3].z * 1.7);
+    float swing = sin(ph);
+    if (part > 0) {
+        vec3 piv = pivot_of();
+        vec3 q = p - piv;
+        mat3 m = mat3(1.0);
+        float hold = clamp(aim, 0.0, 1.0), kick = max(aim - 1.0, 0.0);
+        if (part >= 6 && part - 5 != gun) q = vec3(0.0);
+        if (part == 1) m = ry(sin(time.x * 0.7 + mtx_world[3].x) * 0.18 * (1.0 - hold) * (1.0 - gait)) * rx(-0.06 * gait + 0.03 * breath);
+        else if (part == 4) m = rx(-swing * 0.95 * gait);
+        else if (part == 5) m = rx(swing * 0.95 * gait);
+        else {
+            bool left = part == 2;
+            float s = left ? 1.0 : -1.0;
+            float a = s * swing * 0.85 * gait + 0.03 * breath;
+            mat3 rest = rx(a) * rz(s * (0.10 + 0.02 * breath));
+            if (gun == 4) { // бита: замах сверху
+                float up = -2.7 * hold + 2.2 * kick;
+                m = left ? rest : rx(mix(a, up, hold));
+            } else if (gun > 0) {
+                float down = -1.5708 - kick * 0.35;
+                m = hold > 0.01 ? rx(mix(a, down, hold)) : rest;
+                if (left) m = ry(-0.62 * hold) * m; else m = ry(0.10 * hold) * m;
+            } else m = rest;
+        }
+        q = m * q;
+        n = m * n;
+        p = piv + q;
+    }
+    if (part != 4 && part != 5) p.y += abs(cos(ph)) * 0.07 * gait + 0.012 * breath * (1.0 - gait);
+    p.z += p.y * 0.10 * gait; // корпус вперёд
+    vec4 w = mtx_world * vec4(p, 1.0);
+    vec3 eye = eye_of(mtx_view);
+    var_normal = mat3(mtx_world) * n;
+    var_view = eye - w.xyz;
+    var_fog = haze(w.xyz, eye);
+    var_color = painted(floor(color.a * 7.0 + 0.5));
+    var_tint = tint;
+    gl_Position = mtx_proj * (mtx_view * w);
+}
