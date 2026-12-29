@@ -42,5 +42,9 @@ for _, r in ipairs(F.ranks) do need("k_" .. r.id) end
 for _, id in ipairs(C.order) do need("c_" .. id) end
 for _, s in ipairs(S) do need("s_" .. s.id) end
 for _, id in ipairs(D.order) do need("d_" .. id) end
+for _, k in ipairs(require("src.core.paper").keys()) do need(k) end
+for _, k in ipairs({ "income", "jobs", "wages", "costs", "deal", "spent", "left" }) do need("l_" .. k) end
+for _, c in pairs(require("src.core.events").cards) do for _, o in ipairs(c.options) do for k in pairs(o.fx) do need("fx_" .. k) end end end
+for _, k in ipairs({ "money", "crew", "stage", "broken", "mile", "nobody", "full", "districts", "garage", "fast", "squad", "busy", "own" }) do need("w_" .. k) end
 print(("файлов %d, ключей %d, ошибок %d"):format(n, (function() local c = 0 for _ in pairs(ru) do c = c + 1 end return c end)(), bad))
 os.exit(bad == 0 and 0 or 1)

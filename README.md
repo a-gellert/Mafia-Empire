@@ -26,7 +26,8 @@
 ```sh
 luajit tools/check.lua                  # синтаксис, ключи языков, модули по кругу
 luajit tools/tests/run.lua              # тесты правил
-luajit tools/sim.lua 45 1               # бот играет 45 минут, видно темп
+luajit tools/sim.lua 10 1 3             # бот играет 10 суток, партия номер 3: доход, расходы, захваты и потери
+luajit tools/odds.lua 200 1             # 200 боёв: сбываются ли прогнозы «устоит» и «не устоит»
 python tools/build.py bridge --debug    # отладочная сборка: dist/web/bridge_debug
 python tools/build.py bridge --zip      # Яндекс Игры, CrazyGames, VK
 python tools/build.py poki --zip        # Poki

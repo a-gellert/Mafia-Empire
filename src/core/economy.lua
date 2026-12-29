@@ -36,6 +36,9 @@ function M.count(W, gang)
 	return n
 end
 
+--- Порт торгует с заграницей, только когда игрок стал доном. До этого он работает как склад для любого хозяина.
+function M.port_open(W) return W.gangs.player.stage >= R.PORT_STAGE end
+
 -- пересчитывается раз в секунду мира и сразу после захвата или покупки (W.dirty)
 local function district_perks(W, gang)
 	local out = {}
@@ -43,11 +46,11 @@ local function district_perks(W, gang)
 	local trade = 0
 	for i, lot in ipairs(city.biz) do
 		local s, d = W.biz[i], B[lot.kind]
-		if s.owner == gang and not s.closed then
+		if s.owner == gang and not s.closed and not s.broken then
 			local p = out[lot.district]
 			if d.perk == "loyalty" then p.loyalty = p.loyalty + d.value
 			elseif d.perk == "district" then p.income = p.income + d.value
-			elseif d.perk == "trade" then trade = trade + d.value end
+			elseif d.perk == "trade" and M.port_open(W) then trade = trade + d.value end
 		end
 	end
 	return out, trade
@@ -57,10 +60,11 @@ end
 function M.biz_income(W, i, perks, trade)
 	local s, lot = W.biz[i], city.biz[i]
 	local d = B[lot.kind]
-	if not s.owner then return d.income, { { "base", d.income } } end
+	local first = d.perk == "trade" and not M.port_open(W) and R.PORT_EARLY or d.income
+	if not s.owner then return first, { { "base", first } } end
 	if not perks then perks, trade = district_perks(W, s.owner) end
 	local p = perks[lot.district]
-	local base = d.income * (1 + (s.level - 1) * R.LEVEL_K)
+	local base = first * (1 + (s.level - 1) * R.LEVEL_K)
 	local rows = { { "base", base } }
 	local sum = base
 	local function add(key, k) if math.abs(k) > 0.001 then local v = base * k sum = sum + v rows[#rows + 1] = { key, v } end end
@@ -68,11 +72,14 @@ function M.biz_income(W, i, perks, trade)
 	add("control", p.control)
 	add("district", d.perk == "district" and 0 or p.income)
 	add("trade", trade)
-	if s.closed then rows[#rows + 1] = { "closed", -sum } sum = 0 end
+	add("cut", s.cut and s.cut[1] or 0)
+	if s.closed or s.broken then rows[#rows + 1] = { s.broken and "broken" or "closed", -sum } sum = 0 end
 	return sum, rows
 end
 
---- Доход и расход банды в минуту.
+--- Жалованье бойца за сутки.
+function M.wage(m) return (F[m.role].wage or 0) * F.ranks[m.rank].wage end
+--- Доход банды в минуту и жалованье за сутки.
 function M.budget(W, gang)
 	local perks, trade = district_perks(W, gang)
 	local income, wages = 0, 0
@@ -82,7 +89,7 @@ function M.budget(W, gang)
 			income = income + s.income
 		end
 	end
-	for _, m in ipairs(W.gangs[gang].members) do wages = wages + (F[m.role].wage or 0) end
+	for _, m in ipairs(W.gangs[gang].members) do wages = wages + M.wage(m) end
 	return income, wages
 end
 
@@ -91,7 +98,7 @@ function M.crew_cap(W, gang)
 	local bars = 0
 	for i, s in ipairs(W.biz) do if s.owner == gang and B[city.biz[i].kind].perk == "crew" then bars = bars + B[city.biz[i].kind].value end end
 	if gang == "player" then return STAGES[g.stage].men + bars end
-	return 5 + bars + M.count(W, gang)
+	return floor(5 + bars + 1.5 * M.count(W, gang) + 0.7 * W.day)
 end
 function M.squad_cap(W) return STAGES[W.gangs.player.stage].squad end
 
@@ -132,45 +139,87 @@ function M.tick(W, dt)
 	for id, g in pairs(W.gangs) do
 		if W.dirty or not g.income then g.income, g.wages = M.budget(W, id) end
 		M.earn(g, g.income * dt / 60, "income")
-		local wage = min(g.money, g.wages * dt / 60)
-		M.earn(g, -wage, "wages")
 	end
 	W.dirty = nil
 end
 
 -- ============================================================== ЧТО МОЖНО КУПИТЬ
+local function round(v) return floor(v / 5 + 0.5) * 5 end
+--- Цена заведения вместе с вложенным в улучшения.
 function M.price(W, i)
-	local d = B[city.biz[i].kind]
-	return floor(d.price * (1 + (W.biz[i].level - 1) * R.LEVEL_PRICE) / 5 + 0.5) * 5
+	local k = 1
+	for l = 1, W.biz[i].level - 1 do k = k + R.LEVEL_PRICE[l] end
+	return round(B[city.biz[i].kind].price * k)
 end
+--- С какого звания игроку открыто заведение, nil — уже открыто.
+function M.closed_stage(W, gang, i)
+	local need = B[city.biz[i].kind].stage
+	return gang == "player" and need and W.gangs.player.stage < need and need or nil
+end
+--- Ремонт после захвата силой: платят на рассвете, до этого заведение стоит.
+function M.repair(i) return round(B[city.biz[i].kind].price * R.REPAIR) end
 function M.can_buy(W, gang, i)
 	local s = W.biz[i]
 	local price = M.price(W, i)
 	if s.owner == gang then return false, "own", price end
 	if s.owner then return false, "taken", price end
+	local need = M.closed_stage(W, gang, i)
+	if need then return false, "stage", price, need end
 	if W.gangs[gang].money < price then return false, "money", price end
 	return true, nil, price
 end
 function M.buy(W, gang, i)
-	local ok, why, price = M.can_buy(W, gang, i)
-	if not ok then return false, why end
+	local ok, why, price, need = M.can_buy(W, gang, i)
+	if not ok then return false, why, need end
 	M.spend(W.gangs[gang], price, "business")
 	W:take_over(i, gang, R.LOYAL_BOUGHT, "buy")
 	return true
 end
 
+--- Починить взятое силой сейчас, не дожидаясь рассвета.
+function M.can_fix(W, gang, i)
+	local s = W.biz[i]
+	if s.owner ~= gang or not s.broken then return false, "alien", 0 end
+	local price = M.repair(i)
+	if W.gangs[gang].money < price then return false, "money", price end
+	return true, nil, price
+end
+function M.fix(W, gang, i)
+	local ok, why, price = M.can_fix(W, gang, i)
+	if not ok then return false, why end
+	M.spend(W.gangs[gang], price, "repair")
+	W.biz[i].broken, W.dirty = nil, true
+	W:emit("fixed", { biz = i, gang = gang })
+	return true
+end
+
+--- До какого уровня банда может улучшать. Соперники растут вместе с сутками.
+function M.level_cap(W, gang)
+	if gang ~= "player" then return min(R.MAX_LEVEL, 1 + floor(W.day / 6)) end
+	local g = W.gangs.player
+	local cap = STAGES[g.stage].level
+	if g.stage == R.PORT_STAGE and select(2, M.share(W, gang, "center")) >= STAGES.half then cap = R.MAX_LEVEL end
+	return cap
+end
+--- Четвёртым ответом — звание, которое откроет уровень.
 function M.can_upgrade(W, gang, i)
 	local s = W.biz[i]
-	local d = B[city.biz[i].kind]
 	if s.owner ~= gang then return false, "alien", 0 end
+	if s.broken then return false, "broken", 0 end -- сначала ремонт: иначе деньги уйдут в стоящее заведение
 	if s.level >= R.MAX_LEVEL then return false, "max", 0 end
-	local price = floor(d.price * (s.level + 0.2) / 5 + 0.5) * 5
+	local price = round(B[city.biz[i].kind].price * R.LEVEL_PRICE[s.level])
+	if s.level >= M.level_cap(W, gang) then
+		for k, q in ipairs(STAGES) do
+			if q.level > s.level and k > W.gangs.player.stage and gang == "player" then return false, k == #STAGES and "mile" or "stage", price, k end
+		end
+		return false, "level", price
+	end
 	if W.gangs[gang].money < price then return false, "money", price end
 	return true, nil, price
 end
 function M.upgrade(W, gang, i)
-	local ok, why, price = M.can_upgrade(W, gang, i)
-	if not ok then return false, why end
+	local ok, why, price, need = M.can_upgrade(W, gang, i)
+	if not ok then return false, why, need end
 	M.spend(W.gangs[gang], price, "business")
 	W.biz[i].level = W.biz[i].level + 1
 	W.dirty = true
@@ -231,10 +280,10 @@ function M.buy_car(W, kind)
 	return true
 end
 
---- Доход, пока игрока не было: часть чистого дохода, не больше нескольких часов.
+--- Доход, пока игрока не было: не больше чистого дохода за R.OFFLINE_DAYS суток.
 function M.offline(W, seconds)
 	local income, wages = M.budget(W, "player")
-	return floor(max(0, income - wages) * min(seconds, R.OFFLINE_MAX) / 60 * R.OFFLINE_K)
+	return floor(max(0, income * R.DAY / 60 - wages) * R.OFFLINE_DAYS * min(1, seconds / R.OFFLINE_MAX))
 end
 
 return M

@@ -68,7 +68,7 @@ local WINDOW = { map = "map", crew = "crew", garage = "cars" }
 local function press(n)
 	if n == "esc" then app.send("popup", not app.popup and "settings" or nil)
 	elseif WINDOW[n] then app.send("popup", app.popup ~= WINDOW[n] and WINDOW[n] or nil)
-	elseif app.popup then return
+	elseif app.popup then if app.popup == "plan" and n == "use" then app.send("popup") end
 	elseif n == "use" then if not hud.act(1) then app.send("car") end
 	elseif n == "car" then app.send("car")
 	elseif n == "volley" then app.send("volley")

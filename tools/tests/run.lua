@@ -11,6 +11,11 @@ local cars = require("src.core.cars")
 local brain = require("src.core.brain")
 local jobs = require("src.core.jobs")
 local police = require("src.core.police")
+local day = require("src.core.day")
+local events = require("src.core.events")
+local paper = require("src.core.paper")
+local odds = require("src.core.odds")
+local STAGES = require("src.data.stages_db")
 
 local only = arg[1]
 local passed, failed = 0, 0
@@ -33,6 +38,8 @@ local function walk_to(w, x, z, limit)
 end
 local function find(kind, district) for i, l in ipairs(city.biz) do if l.kind == kind and (not district or l.district == district) then return i end end end
 local function put(w, i) local l = city.biz[i] w.boss.x, w.boss.z = l.door_x, l.door_z w.trail = { { l.door_x, l.door_z } } end
+--- Ставит часы мира без событий: сутки и час.
+local function clock(w, d, c) w.t = day.time(d, c) day.set(w) end
 local function calm(w) for id, g in pairs(w.gangs) do if id ~= "player" then g.think = 1e9 end end end
 
 test("город: 30 заведений, 4 штаба, районы", function()
@@ -150,7 +157,7 @@ test("захват чужого: сначала охрана, потом две�
 	for k, b in ipairs(w.biz) do if b.owner == "irish" and #w:guards(k) == 1 then i = k end end
 	put(w, i)
 	for _ = 1, 2 do w:new_member("player", "tommy") end
-	w.gangs.player.stage = 3
+	w.gangs.player.stage = 5
 	for _, m in ipairs(w:members("player", "free")) do w:join(m) end
 	for _, m in ipairs(w:members("player", "squad")) do m.unit.x, m.unit.z = w.boss.x + 1, w.boss.z + 1 end
 	assert(w:seize("player", i))
@@ -205,7 +212,9 @@ end)
 test("налёт на игрока: едут, дерутся, исход есть, людей не теряем в учёте", function()
 	local w = World.new(1) calm(w)
 	local i
-	for k, b in ipairs(w.biz) do if b.owner == "player" then i = k end end
+	i = find("bar", "rust")
+	w:take_over(i, "player", 80, "buy")
+	clock(w, 3, R.DUSK + 5)
 	local g = w.gangs.irish
 	for _ = 1, 4 do w:new_member("irish", "gunman") end
 	assert(brain.raid(w, g, i, 3))
@@ -293,6 +302,268 @@ test("одинаковый запуск даёт одинаковый мир", f
 		return s
 	end
 	near(sum(11), sum(11), 1e-6)
+end)
+
+-- ==================================================================== СУТКИ
+test("часы: сутки идут по порядку, первые короче, обратный пересчёт сходится", function()
+	local d, c = day.at(0) eq(d, 1) eq(c, R.FIRST_CLOCK)
+	eq((day.at(R.FIRST - 0.01)), 1) eq((day.at(R.FIRST)), 2) eq((day.at(R.FIRST + R.DAY)), 3)
+	local ld, lc = 1, 0
+	for t = 0, 3000, 0.5 do
+		local a, b = day.at(t)
+		assert(a > ld or b >= lc, "время идёт назад") ld, lc = a, b
+		near(day.time(a, b), t, 1e-6)
+	end
+	eq(day.phase(0), "day") eq(day.phase(R.DUSK), "night") eq(day.phase(R.DAWN), "dawn")
+end)
+
+test("сутки: одни сумерки и один рассвет, есть план и номер газеты", function()
+	local w = World.new(6)
+	local dusk, dawn = 0, 0
+	for _ = 1, (R.FIRST + R.DAY + 5) * 30 do
+		w:step({})
+		for _, e in ipairs(w:drain()) do
+			if e.type == "dusk" then dusk = dusk + 1 assert(w.night, "нет плана") end
+			if e.type == "dawn" then dawn = dawn + 1 assert(w.paper and #w.paper.notes == 2 and w.paper.rumor, "нет номера") end
+		end
+	end
+	eq(dusk, 2) eq(dawn, 2) eq(w.day, 3)
+end)
+
+test("рассвет: жалованье и лечение списаны, ремонт открывает взятое", function()
+	local w = World.new(1) calm(w)
+	local g = w.gangs.player
+	local i, k = find("barber", "rust"), find("restaurant", "rust")
+	w:take_over(i, "player", 50, "seize") w:take_over(k, "player", 50, "seize")
+	assert(w.biz[i].broken) eq((eco.biz_income(w, i)), 0, "стоит до ремонта")
+	g.money, g.due.doctor = 300, 40
+	local _, wages = eco.budget(w, "player")
+	eq(wages, 100, "двое стрелков по 50")
+	eq(day.bill(w), 100 + 40 + eco.repair(i) + eco.repair(k))
+	clock(w, 1, R.DAY - 0.1)
+	run(w, 1)
+	eq(w.day, 2) eq(w.biz[i].broken, nil, "парикмахерскую починили") eq(w.biz[k].broken, true, "на ресторан не хватило")
+	assert(g.money < 300 - 100 - 40 - eco.repair(i) + 5 and g.money >= 0, "касса " .. g.money)
+	eq(g.due.doctor, nil)
+end)
+
+test("ремонт сразу: деньги списаны, заведение работает", function()
+	local w = World.new(1) calm(w)
+	local i = find("barber", "rust")
+	w:take_over(i, "player", 50, "seize")
+	w.gangs.player.money = 10
+	local _, why = eco.fix(w, "player", i) eq(why, "money")
+	w.gangs.player.money = 500
+	put(w, i)
+	local seen for _, a in ipairs(actions.list(w)) do if a.id == "fix" then seen = actions.run(w, a.id, a.arg) end end
+	assert(seen) eq(w.gangs.player.money, 500 - eco.repair(i)) assert(eco.biz_income(w, i) > 0)
+end)
+
+test("не хватило на жалованье: касса не уходит в минус, хозяева недовольны", function()
+	local w = World.new(1) calm(w)
+	w.gangs.player.money = 0
+	clock(w, 1, R.DAY - 0.05)
+	local before = w.biz[w.home].loyalty
+	run(w, 1)
+	assert(w.gangs.player.money >= 0 and w.gangs.player.money < 5)
+	assert(w.biz[w.home].loyalty < before - 3, "верность не упала")
+end)
+
+test("щит: взятое не отбить эту ночь и следующую, игроку чужой щит не помеха", function()
+	local w = World.new(1) calm(w)
+	local i = find("bar", "rust")
+	clock(w, 2, R.DUSK + 1)
+	w:take_over(i, "player", 50, "seize")
+	for _, d in ipairs({ 2, 3 }) do clock(w, d, R.DUSK + 9) local ok, why = w:seize("irish", i) eq(ok, false) eq(why, "shield") end
+	clock(w, 4, R.DUSK + 9) assert(w:seize("irish", i), "щит не спал")
+	w.biz[i].cap = nil
+	w:take_over(i, "irish", 50, "seize")
+	assert(w:shielded(i, "north")) assert(w:can_seize("player", i))
+	eq(select(2, w:can_seize("irish", w.home)), "shield", "первый киоск не отбирают")
+end)
+
+test("налёты: только ночью, не больше положенного, только до соседнего района", function()
+	for seed = 1, 6 do
+		local w = World.new(seed)
+		w.gangs.player.stage = 3
+		for i, l in ipairs(city.biz) do if l.district == "rust" and w.biz[i].owner ~= "player" then w:take_over(i, "player", 80, "buy") end end
+		w.gangs.player.think = 1e9
+		local tonight = 0
+		for _ = 1, (R.FIRST + 3 * R.DAY) * 30 do
+			w:step({})
+			for _, e in ipairs(w:drain()) do
+				if e.type == "raid" then tonight = tonight + 1 eq(w.phase, "night", "налёт днём") assert(brain.reach(w, e.gang, city.biz[e.biz].district)) assert(e.biz ~= w.home)
+				elseif e.type == "dawn" then assert(tonight <= R.RAIDS[w.gangs.player.stage], "налётов " .. tonight) tonight = 0 end
+			end
+			if w.phase == "day" and w.clock > 60 then for _, r in ipairs(w.raids) do assert(r.kind ~= "raid" or r.phase ~= "fight", "дерутся днём") end end
+		end
+	end
+end)
+
+test("слух правдив: названная семья едет в названный район", function()
+	local heard, came = 0, 0
+	for seed = 1, 12 do
+		local w = World.new(seed)
+		for i, l in ipairs(city.biz) do if l.district == "rust" and w.biz[i].owner ~= "player" then w:take_over(i, "player", 80, "buy") end end
+		clock(w, 2, R.DAY - 0.05)
+		run(w, 1)
+		local r = w.paper.rumor
+		if r[1] == "p_eye" then
+			heard = heard + 1
+			run(w, R.DUSK + 1)
+			for _, n in ipairs(w.night) do if n.gang == r[2][2] and city.biz[n.biz].district == r[3][2] and w.biz[n.biz].owner == "player" then came = came + 1 break end end
+		end
+	end
+	assert(heard > 0, "слуха не было") eq(came, heard)
+end)
+
+test("тяжёлая ночь: следующей ночью на игрока не едут", function()
+	local w = World.new(2) calm(w)
+	for i, l in ipairs(city.biz) do if l.district == "rust" and w.biz[i].owner ~= "player" then w:take_over(i, "player", 80, "buy") end end
+	clock(w, 3, R.DUSK - 0.05) run(w, 1)
+	local n = 0
+	for i, b in ipairs(w.biz) do if b.owner == "player" and i ~= w.home and n < 4 then n = n + 1 w:take_over(i, "irish", 50, "seize") end end
+	clock(w, 3, R.DAY - 0.05) run(w, 1)
+	eq(w.mercy, 4) eq(brain.raids(w), 0)
+	clock(w, 5, 10) assert(brain.raids(w) > 0)
+end)
+
+test("решения: каждый вариант делает обещанное, без денег не даёт", function()
+	for _, id in ipairs(events.order) do
+		for k, o in ipairs(events.cards[id].options) do
+			local w = World.new(3) calm(w)
+			w.gangs.player.stage, w.last = 3, 1000
+			local i = find("bar", "rust")
+			w:take_over(i, "player", 50, "buy")
+			local p = w.gangs.player
+			p.money, p.heat = 5000, 50
+			w.paper = { card = { id = id, biz = i, gang = "irish", district = "rust" } }
+			local men, price = #p.members, events.price(w, o)
+			if price > 0 then p.money = price - 1 local ok, why = events.choose(w, k) eq(ok, false) eq(why, "money") p.money = 5000 end
+			assert(events.choose(w, k), id .. " " .. o.id)
+			eq(p.money, 5000 - price, id)
+			local f = o.fx
+			if f.heat then near(p.heat, 50 + f.heat) end
+			if f.loyal then near(w.biz[i].loyalty, 50 + f.loyal) end
+			if f.all or f.area then near(w.biz[i].loyalty, 50 + (f.all or f.area)) end
+			if f.cut then eq(w.biz[i].cut[1], f.cut[1]) local sum = eco.biz_income(w, i) w.biz[i].cut = nil assert(sum < eco.biz_income(w, i)) end
+			if f.lose then eq(w.biz[i].owner, nil) end
+			if f.man then eq(#p.members, men + 1) end
+			if f.cool then eq(p.cool, f.cool) end
+			if f.truce then eq(w.truce, "irish") end
+			eq(events.choose(w, k), false, "второй раз нельзя")
+		end
+		local free = 0
+		for _, o in ipairs(events.cards[id].options) do if o.free then free = free + 1 eq(o.cost, nil) end end
+		eq(free, 1, "запасной вариант " .. id)
+	end
+end)
+
+test("допуск по званию: склад не купить и не взять раньше времени", function()
+	local w = World.new(1) calm(w)
+	w.gangs.player.money = 1e6
+	local i = find("port")
+	local ok, why, _, need = eco.can_buy(w, "player", i) eq(ok, false) eq(why, "stage") eq(need, B.port.stage)
+	local ok2, why2, need2 = w:can_seize("player", i) eq(ok2, false) eq(why2, "stage") eq(need2, B.port.stage)
+	w.gangs.player.stage = 4 assert(eco.can_buy(w, "player", i)) assert(w:can_seize("player", i))
+end)
+
+test("улучшения: уровень открывает звание, пятый — половина Золотой мили", function()
+	local w = World.new(1) calm(w)
+	local p = w.gangs.player
+	p.money = 1e7
+	local _, why, _, need = eco.can_upgrade(w, "player", w.home) eq(why, "stage") eq(need, 2)
+	p.stage = 5
+	for l = 2, 4 do assert(eco.upgrade(w, "player", w.home)) eq(w.biz[w.home].level, l) end
+	eq(select(2, eco.can_upgrade(w, "player", w.home)), "mile")
+	local n = 0
+	for i, l in ipairs(city.biz) do if l.district == "center" and n < STAGES.half then n = n + 1 w:take_over(i, "player", 80, "buy") end end
+	assert(eco.upgrade(w, "player", w.home)) eq(select(2, eco.can_upgrade(w, "player", w.home)), "max")
+	near((eco.biz_income(w, w.home)) / B.kiosk.income, 3.4, 0.9)
+end)
+
+test("порт: до звания «Дон» работает как склад", function()
+	local w = World.new(1) calm(w)
+	local i = find("port")
+	w:take_over(i, "player", 100, "buy")
+	near(select(2, eco.biz_income(w, i))[1][2], R.PORT_EARLY)
+	w.gangs.player.stage = R.PORT_STAGE
+	near(select(2, eco.biz_income(w, i))[1][2], B.port.income)
+end)
+
+test("доход за отсутствие: не больше суток, растёт до четырёх часов", function()
+	local w = World.new(1) calm(w)
+	for i, l in ipairs(city.biz) do if l.district == "rust" then w:take_over(i, "player", 80, "buy") end end
+	local income, wages = eco.budget(w, "player")
+	local full = eco.offline(w, 1e9)
+	near(full, income * R.DAY / 60 - wages, 1) near(eco.offline(w, R.OFFLINE_MAX / 2), full / 2, 1) eq(eco.offline(w, 0), 0)
+end)
+
+test("прогноз: слова сходятся с шансом, больше людей — лучше", function()
+	local w = World.new(1) calm(w)
+	local i = find("bar", "rust")
+	w:take_over(i, "player", 80, "buy") w.biz[i].level = 4
+	local foes = { w:new_member("irish", "gunman"), w:new_member("irish", "gunman") }
+	eq(odds.word(odds.hold(w, i, foes)), "bad")
+	local was = odds.hold(w, i, foes)
+	for _ = 1, 3 do w:post(i, w:new_member("player", "tommy")) local p = odds.hold(w, i, foes) assert(p >= was) was = p end
+	eq(odds.word(was), "good")
+end)
+
+test("сохранение суток: щит, ремонт, урезанный доход, слух и газета возвращаются", function()
+	local w = World.new(5) calm(w)
+	local i = find("bar", "rust")
+	w:take_over(i, "player", 50, "seize")
+	w.biz[i].cut = { -0.2, 9 }
+	clock(w, 2, R.DAY - 0.05) run(w, 1)
+	w.biz[i].safe, w.biz[i].broken = 4, true
+	w.gangs.player.book, w.gangs.player.cool = { income = 120, jobs = 30 }, 2.5
+	w.eye, w.truce = { gang = "irish", district = "rust" }, "north"
+	local s = w:save()
+	local v = World.load(s)
+	eq(v.day, 3) eq(v.biz[i].safe, 4) eq(v.biz[i].broken, true) eq(v.biz[i].cut[2], 9) eq(v.gangs.player.book.income, 120) eq(v.gangs.player.cool, 2.5)
+	eq(v.eye.gang, "irish") eq(v.truce, "north") eq(v.paper.day, w.paper.day) eq(v.paper.head[1], w.paper.head[1]) eq(#v.paper.book, #w.paper.book)
+	for _, bad in ipairs({ "мусор", { head = 5 }, { head = { "p_нет" }, notes = {}, book = {} }, { head = { "p_lost_1", { "biz", 999 } }, notes = { {}, {} }, book = {} } }) do
+		s.paper, s.eye, s.news, s.dealt, s.truce, s.last = bad, bad, bad, bad, bad, bad
+		local q = assert(World.load(s)) eq(q.paper, nil) eq(q.eye, nil)
+		run(q, 5)
+	end
+end)
+
+test("перезагрузка ночью: план и выехавший налёт не отменяются", function()
+	local w = World.new(4) calm(w)
+	for i, l in ipairs(city.biz) do if l.district == "rust" and w.biz[i].owner ~= "player" then w:take_over(i, "player", 80, "buy") end end
+	clock(w, 3, R.DUSK - 0.05)
+	w.eye = { gang = "irish", district = "rust" }
+	run(w, 1)
+	assert(#w.night > 0, "нет плана")
+	local first = w.night[1]
+	local v = World.load(w:save())
+	eq(#v.night, #w.night) eq(v.night[1].biz, first.biz) eq(#v.night[1].men, #first.men) assert(v.gangs.player.income > 0)
+	local planned = #w.night
+	for _ = 1, 90 * 30 do w:step({}) if #w.raids > 0 then break end end
+	eq(#w.raids, 1, "налёт не выехал") eq(w.raids[1].phase, "drive")
+	local q = World.load(w:save())
+	eq(#q.night, planned, "выехавший тоже в плане")
+	local seen
+	for _ = 1, 20 * 30 do q:step({}) for _, e in ipairs(q:drain()) do seen = seen or e.type == "raid" end end
+	assert(seen, "после загрузки налёт пропал")
+	local s = w:save() s.night = { 5, {}, { "мусор", 1, 1, 1 }, { "irish", 999, 1, 1 }, { "irish", 2, "x", 1 } }
+	eq(#World.load(s).night, 0)
+end)
+
+test("слух о слабой охране: доступно по званию и не повторяется", function()
+	local w, last, seen = World.new(3), nil, 0
+	for d = 1, 12 do
+		clock(w, d, R.DAY - 0.05) run(w, 1)
+		local r = w.paper.rumor
+		if r[1] == "p_weak" then
+			seen = seen + 1
+			eq(eco.closed_stage(w, "player", r[2][2]), nil) assert(r[2][2] ~= last, "повтор")
+			last = r[2][2]
+		else last = nil end
+	end
+	assert(seen > 2)
 end)
 
 print(("\nпрошло %d, упало %d"):format(passed, failed))

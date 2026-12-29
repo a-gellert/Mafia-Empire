@@ -56,7 +56,7 @@ function on.owner(e)
 		fx.coins(lot.door_x, lot.door_z, 14)
 		cam.shake(0.25)
 	elseif e.was == "player" then
-		app.note(t("n_lost", name, t("g_" .. e.gang)), "i_alert", "bad")
+		if e.gang then app.note(t("n_lost", name, t("g_" .. e.gang)), "i_alert", "bad") end
 		audio.play("lost")
 	end
 	M.dirty = true
@@ -97,6 +97,17 @@ function on.enter() audio.play("door") end
 function on.exit() audio.play("door") end
 function on.crash(e) cam.shake(0.2 + 0.4 * e.k) audio.play("crash", nil, nil, 0.4 + 0.6 * e.k) end
 function on.volley() audio.play("volley") fx.ring("volley", M.W.boss.x, M.W.boss.z, 4, vmath.vector4(1, 0.8, 0.3, 1), 1) M.volley_ring = 0.5 end
+function on.dusk() M.window, M.wait, M.dirty = "plan", 0, true end
+function on.dawn() M.window, M.wait, M.dirty = "paper", 0, true end
+function on.unpaid() app.note(t("n_unpaid", R.LOYAL_UNPAID), "i_alert", "bad") end
+function on.fixed(e)
+	if e.gang ~= "player" then return end
+	local lot = city.biz[e.biz]
+	app.note(t("n_fixed", M.biz_name(e.biz)), "i_garage", "good")
+	fx.coins(lot.door_x, lot.door_z, 8)
+	M.dirty = true
+end
+function on.decision() M.dirty = true end
 function on.won() app.note(t("n_won"), "i_star", "good") audio.play("stage") end
 
 -- ================================================================== НАЧАЛО
@@ -115,9 +126,11 @@ function M.start(data, at)
 	W:drain()
 	cam.jump(W.boss.x, W.boss.z)
 	app.W = W
-	M.acc, M.place = 0, nil
+	M.acc, M.place, M.window = 0, nil, nil
 	return W
 end
+--- Номер, который игрок ещё не закрыл: после загрузки показывается снова.
+function M.unread() local p = M.W.paper return p ~= nil and not p.read end
 function M.restart()
 	people.reset()
 	M.start(nil)
@@ -137,6 +150,7 @@ function M.refuse(why, extra)
 	audio.play("deny")
 	if why and i18n.has("w_" .. why) then
 		if why == "stage" then extra = t("s_" .. STAGES[extra or 2].id) end
+		if why == "mile" then extra = STAGES.half end
 		app.note(t("w_" .. why, extra or 1), "i_alert", "bad")
 	end
 end
@@ -160,6 +174,8 @@ local function marks(W, time)
 		local o = not W.job and W.offers and W.offers[k]
 		if o then fx.arrow("offer" .. k, city.biz[o].door_x, city.biz[o].door_z, envelope, time + k) else fx.arrow("offer" .. k) end
 	end
+	local g = W.goal and city.biz[W.goal]
+	if g then fx.arrow("goal", g.door_x, g.door_z, white, time) else fx.arrow("goal") end
 	local j = W.job
 	if j then fx.arrow("job", city.biz[j.to].door_x, city.biz[j.to].door_z, white, time) fx.ring("job_ring", city.biz[j.to].door_x, city.biz[j.to].door_z, 5, white, 1) else fx.arrow("job") fx.ring("job_ring") end
 end
@@ -174,6 +190,13 @@ function M.update(dt, aspect, paused)
 			W:step(app.input)
 			for _, e in ipairs(W:drain()) do local f = on[e.type] if f then f(e, W) end end
 		end
+		-- план и газета ждут, пока не стихнет стрельба, но не дольше двенадцати секунд
+		if M.window then
+			M.wait = M.wait + dt
+			if M.wait > 12 or (W.boss.hp > 0 and not (M.fight and W.t - M.fight < 3)) then app.send("popup", M.window) M.window = nil end
+		end
+		local g = W.goal and city.biz[W.goal]
+		if g and (W.boss.x - g.door_x) ^ 2 + (W.boss.z - g.door_z) ^ 2 < 81 then W.goal = nil end
 		M.saved = M.saved + dt
 		if M.saved > 20 or (M.dirty and M.saved > 3) then M.store() end
 	end
@@ -185,7 +208,7 @@ function M.update(dt, aspect, paused)
 	if b.car then vx, vz = math.sin(b.car.yaw) * b.car.v, math.cos(b.car.yaw) * b.car.v end
 	M.x, M.z = x, z
 	cam.update(x, z, vx, vz, b.car ~= nil, dt, aspect)
-	sky.update(W.t + 60, dt, M.sky)
+	sky.update(W.clock, dt, M.sky)
 	vcity.sync(W, M.place)
 	vcity.update(dt)
 	people.update(W, f, vdt)

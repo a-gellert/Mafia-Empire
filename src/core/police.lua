@@ -1,12 +1,12 @@
 -- Полиция первого этапа: чем громче банда, тем хуже. 35+ — приезжает наряд, 70+ — опечатывают заведения.
--- Погони, рейды на штаб и взятки — следующий этап (docs/GDD.md).
+-- Взятка комиссару — карточка в газете (src/core/events.lua). Погони и рейды на штаб — следующие этапы (docs/GDD.md).
 local R = require("src.data.rules")
 local city = require("src.core.city")
 local cars = require("src.core.cars")
 local units = require("src.core.units")
 local eco = require("src.core.economy")
 local min, max = math.min, math.max
-local M = { CARS = 2, GAP = 40 }
+local M = { CARS = 2 }
 
 function M.heat(W, gang, v)
 	local g = W.gangs[gang]
@@ -67,19 +67,19 @@ function M.second(W)
 	for _, r in ipairs(W.raids) do if r.kind == "police" then patrols = patrols + 1 end end
 	for id, g in pairs(W.gangs) do
 		g.quiet = g.quiet + 1
-		if g.quiet > R.HEAT_WAIT then g.heat = max(0, g.heat - R.HEAT_COOL) end
+		if g.quiet > R.HEAT_WAIT then g.heat = max(0, g.heat - R.HEAT_COOL * (g.cool or 1)) end
 		if g.heat >= R.HEAT_HUNT and patrols < M.CARS and W.t > (g.next_cops or 0) then
 			local x, z
 			if id == "player" then x, z = W.boss.x, W.boss.z
 			elseif g.raid and g.raid.phase == "fight" then x, z = city.biz[g.raid.biz].door_x, city.biz[g.raid.biz].door_z end
 			if x and W.boss.hp > 0 then
-				g.next_cops = W.t + M.GAP
+				g.next_cops = W.t + R.COPS_GAP
 				patrols = patrols + 1
 				M.send(W, id, x, z)
 			end
 		end
 		if g.heat >= R.HEAT_CLOSE and W.t > (g.next_close or 0) then
-			g.next_close = W.t + 45
+			g.next_close = W.t + R.CLOSE_GAP
 			local list = {}
 			for i, b in ipairs(W.biz) do if b.owner == id and not b.closed then list[#list + 1] = i end end
 			if #list > 1 then

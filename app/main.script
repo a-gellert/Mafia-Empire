@@ -8,6 +8,7 @@ local i18n = require("src.platform.i18n")
 local bridge = require("src.platform.test_bridge")
 local eco = require("src.core.economy")
 local cars = require("src.core.cars")
+local events = require("src.core.events")
 local cam = require("src.view.camera")
 local test = require("src.game.test_commands")
 local cmd = {}
@@ -22,6 +23,7 @@ end
 function cmd.act(a) game.act(a[1], a[2]) end
 function cmd.why(a) game.refuse(a[1], a[2]) end
 function cmd.popup(name)
+	if app.popup == "paper" and name ~= "paper" and game.W.paper then game.W.paper.read, game.dirty = true, true end
 	app.popup, app.pick = name, nil
 	app.redraw()
 	if name then portal.gameplay_stop() audio.quiet() else portal.gameplay_start() end
@@ -65,7 +67,14 @@ function cmd.man(m)
 end
 function cmd.post(i) local ok, why = game.W:post(i) if ok then audio.play("click") else game.refuse(why) end app.redraw() end
 function cmd.unpost(i) local ok, why = game.W:unpost(i) if ok then audio.play("click") else game.refuse(why) end app.redraw() end
-function cmd.upgrade(i) local ok, why = eco.upgrade(game.W, "player", i) if not ok then game.refuse(why) end app.redraw() end
+function cmd.upgrade(i) local ok, why, need = eco.upgrade(game.W, "player", i) if not ok then game.refuse(why, need) end app.redraw() end
+function cmd.fix(i) local ok, why = eco.fix(game.W, "player", i) if not ok then game.refuse(why) end app.redraw() end
+--- Цель на ночь: по стрелке к ней ведёт экран игры. Второе нажатие её снимает.
+function cmd.goal(i) game.W.goal = game.W.goal ~= i and i or nil audio.play("click") app.redraw() end
+function cmd.decide(k)
+	local ok, why = events.choose(game.W, k)
+	if ok then audio.play("buy") cmd.popup(nil) else game.refuse(why) end
+end
 function cmd.set(a)
 	save.settings[a[1]] = a[2]
 	settings()
@@ -80,7 +89,10 @@ local function boot(data, at)
 	game.start(data, at)
 	app.screen = "play"
 	app.redraw()
-	timer.delay(0.1, false, function() portal.game_ready() portal.gameplay_start() end)
+	timer.delay(0.1, false, function()
+		portal.game_ready()
+		if game.unread() then cmd.popup("paper") else portal.gameplay_start() end
+	end)
 end
 
 function init(self)
@@ -138,7 +150,7 @@ local function report()
 	if not W then return { ready = false, screen = app.screen } end
 	local p, b = W.gangs.player, W.boss
 	return { ready = app.screen == "play", screen = app.screen, popup = app.popup or "", money = math.floor(p.money), income = p.income or 0, stage = p.stage, biz = eco.count(W, "player"), men = #p.members, squad = #W:members("player", "squad"),
-		x = b.x, z = b.z, hp = b.hp, car = b.car ~= nil, v = b.car and b.car.v or 0, place = game.place or 0, heat = p.heat, units = #W.units, cars = #W.cars, raids = #W.raids, t = W.t, fps = app.fps or 0, job = W.job ~= nil, lang = i18n.lang, touch = app.touch or false,
+		x = b.x, z = b.z, hp = b.hp, car = b.car ~= nil, v = b.car and b.car.v or 0, place = game.place or 0, heat = p.heat, units = #W.units, cars = #W.cars, raids = #W.raids, t = W.t, day = W.day, clock = W.clock, phase = W.phase, night = #(W.night or {}), goal = W.goal or 0, card = W.paper and W.paper.card and not W.paper.card.done and W.paper.card.id or "", fps = app.fps or 0, job = W.job ~= nil, lang = i18n.lang, touch = app.touch or false,
 		objects = require("src.view.models").count }
 end
 

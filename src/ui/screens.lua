@@ -1,4 +1,4 @@
--- Окна поверх игры: карта влияния, банда, гараж, настройки. Мир под ними стоит.
+-- Окна поверх игры: карта влияния, банда, гараж, настройки. План на ночь и газета — src/ui/daily.lua. Мир под ними стоит.
 local K = require("src.ui.kit")
 local V = require("src.ui.view")
 local app = require("src.app")
@@ -15,6 +15,7 @@ local CARS = require("src.data.cars_db")
 local STAGES = require("src.data.stages_db")
 local R = require("src.data.rules")
 local cdb = require("src.data.city_db")
+local daily = require("src.ui.daily")
 local t, C, hex, money = i18n.t, K.C, K.hex, hud.money
 local M = {}
 local floor, min, max = math.floor, math.min, math.max
@@ -33,6 +34,9 @@ local function window(title, icon, w, h)
 	K.button({ id = "close", x = x + w / 2 - 66, y = y + h / 2 - 62, w = 84, h = 80, icon = "i_close", kind = "red", isize = 48, on = function() app.send("popup") end })
 	return x, y + h / 2 - 116, w - 56, h - 146
 end
+
+function M.plan() daily.plan(window) end
+M.paper = daily.paper
 
 -- ======================================================================== КАРТА
 local function blend(a, b, k) return vmath.vector4(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, a.z + (b.z - a.z) * k, 1) end
@@ -76,7 +80,9 @@ local function city_plan(W, x, y, w, h, pick)
 		K.button({ id = "biz" .. i, x = px, y = py, w = size, h = size, kind = "none", on = function() app.send("pick", i) end })
 		if b.owner == "player" then local n = #W:guards(i) if n > 0 then K.text(px + size * 0.42, py - size * 0.36, n, 24, C.gold) end end
 	end
+	for _, q in ipairs(W.night or {}) do if W.biz[q.biz].owner == "player" then local px, py = P(city.biz[q.biz].x, city.biz[q.biz].z) K.icon(px + size * 0.45, py + size * 0.4, 42, "i_alert", C.gold) end end
 	for _, q in ipairs(W.raids) do if q.biz and W.biz[q.biz].owner == "player" then local px, py = P(city.biz[q.biz].x, city.biz[q.biz].z) K.icon(px + size * 0.45, py + size * 0.4, 42, "i_alert", C.red) end end
+	if W.goal then local l = city.biz[W.goal] local px, py = P(l.x, l.z) K.icon(px, py + size * 0.75, 48, "i_flag", C.gold) end
 	if W.job then local l = city.biz[W.job.to] local px, py = P(l.x, l.z) K.icon(px, py + size * 0.75, 48, "i_letter", C.gold) end
 	local px, py = P(W.boss.x, W.boss.z)
 	local n = K.box(px, py, 44, 50, "pointer", C.white, { top = true, rot = math.deg(W.boss.car and W.boss.car.yaw or W.boss.face) - 180 })
@@ -96,6 +102,7 @@ local function biz_card(W, i, x, top, w, h)
 	row(t("owner"), t("g_" .. (s.owner or "neutral")), hud.gang_text(s.owner))
 	row(t("level", s.level), t("guards") .. ": " .. (s.owner and #W:guards(i) or 0) .. (s.owner == "player" and "/" .. W:guard_cap(i) or ""))
 	if s.owner then row(t("loyalty"), floor(s.loyalty) .. "%") end
+	if s.owner == "player" and W:shielded(i, "irish") then row(t("safe"), i == W.home and "" or t("nights", s.safe - W.day + 1), C.green) end
 	y = y - 6
 	K.box(x, y + 16, w, 2, "white", hex("f0b83a", 0.4))
 	y = y - 8
@@ -105,7 +112,7 @@ local function biz_card(W, i, x, top, w, h)
 		if v ~= 0 then row(t("i_" .. q[1]), (v > 0 and "+" or "-") .. "$" .. math.abs(v), v > 0 and C.green or C.red) end
 	end
 	row(t("income"), t("per_min", money(sum)), C.gold)
-	if B[lot.kind].perk and i18n.has("pb_" .. lot.kind) then K.text(L, y, t("pb_" .. lot.kind), 24, C.dim, { pivot = "w", w = w }) y = y - 40 end
+	if B[lot.kind].perk and i18n.has("pb_" .. lot.kind) then K.text(L, y, t(hud.perk(W, lot.kind)), 24, C.dim, { pivot = "w", w = w }) y = y - 40 end
 	if s.owner == "player" then
 		local bw = (w - 12) / 2
 		y = top - h + 50
@@ -113,7 +120,10 @@ local function biz_card(W, i, x, top, w, h)
 		K.button({ id = "m_post", x = L + bw / 2, y = y, w = bw, h = 88, icon = "i_shield", text = t("a_post"), size = 26, isize = 42, off = n >= W:guard_cap(i), on = function() app.send("post", i) end })
 		K.button({ id = "m_unpost", x = Rr - bw / 2, y = y, w = bw, h = 88, icon = "i_minus", text = t("a_unpost"), size = 26, isize = 42, off = n == 0, on = function() app.send("unpost", i) end })
 		local ok, why, price = eco.can_upgrade(W, "player", i)
-		if why ~= "max" then
+		if s.broken then
+			local can, _, cost = eco.can_fix(W, "player", i)
+			K.button({ id = "m_fix", x = x, y = y + 98, w = w, h = 92, icon = "i_garage", kind = "main", text = t("a_fix"), sub = money(cost), size = 32, tcolor = not can and hex("c8bcc4"), subcolor = not can and C.red or nil, on = function() app.send("fix", i) end })
+		elseif why ~= "max" then
 			K.button({ id = "m_upgrade", x = x, y = y + 98, w = w, h = 92, icon = "i_up", kind = "main", text = t("a_upgrade"), sub = money(price), size = 32, tcolor = not ok and hex("c8bcc4"), subcolor = not ok and C.red or nil, on = function() app.send("upgrade", i) end })
 		end
 	end
@@ -176,7 +186,7 @@ local function hire_cards(W, x, top, w, cols, ch)
 		local L = cx - cw / 2 + 20
 		K.icon(L + 40, cy + ch / 2 - 50, 74, "i_" .. d.weapon, locked and C.dim or C.gold)
 		K.text(L + 92, cy + ch / 2 - 36, t("r_" .. role), 32, C.text, { pivot = "w", w = cw - 126 })
-		K.text(L + 92, cy + ch / 2 - 72, t("wages") .. " " .. t("per_min", "$" .. d.wage), 23, C.dim, { pivot = "w", w = cw - 126 })
+		K.text(L + 92, cy + ch / 2 - 72, t("wages") .. " " .. t("per_day", "$" .. d.wage), 23, C.dim, { pivot = "w", w = cw - 126 })
 		K.text(cx, cy + ch / 2 - 106, t("pr_" .. role), 23, C.dim, { w = cw - 36 })
 		if ch > 300 then
 			local sy = cy + ch / 2 - 150
@@ -220,7 +230,7 @@ function M.crew()
 	local W = app.W
 	local g = W.gangs.player
 	local x, top, w, h = window(t("crew"), "i_crew", V.tall and 1040 or 1560, V.tall and 1840 or 1000)
-	local head = t("men", #g.members, eco.crew_cap(W, "player")) .. "     " .. t("squad", #W:members("player", "squad"), eco.squad_cap(W)) .. "     " .. t("wages") .. ": " .. t("per_min", "$" .. floor(g.wages or 0))
+	local head = t("men", #g.members, eco.crew_cap(W, "player")) .. "     " .. t("squad", #W:members("player", "squad"), eco.squad_cap(W)) .. "     " .. t("wages") .. ": " .. t("per_day", money(floor(g.wages or 0)))
 	K.text(x, top - 18, head, 29, C.text, { w = w - 20 })
 	-- звание и что нужно для следующего
 	local need, nxt = eco.next_stage(W)

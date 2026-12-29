@@ -16,26 +16,38 @@ local cars = require("src.core.cars")
 local brain = require("src.core.brain")
 local police = require("src.core.police")
 local jobs = require("src.core.jobs")
+local day = require("src.core.day")
+local paper = require("src.core.paper")
 
 local W = {}
 W.__index = W
 W.VERSION = 1
 
 local function blank(seed)
-	return setmetatable({ t = 0, tick = 0, rng = rng.new(seed), gangs = {}, biz = {}, units = {}, cars = {}, raids = {}, war = {}, events = {}, stat = {}, next_id = 1, dirty = true }, W)
+	return setmetatable({ t = 0, tick = 0, rng = rng.new(seed), gangs = {}, biz = {}, units = {}, cars = {}, raids = {}, war = {}, events = {}, stat = {}, next_id = 1, dirty = true, news = {} }, W)
 end
 
 function W:id() local n = self.next_id self.next_id = n + 1 return n end
-function W:emit(kind, e) e = e or {} e.type = kind self.events[#self.events + 1] = e return e end
+function W:emit(kind, e) e = e or {} e.type = kind self.events[#self.events + 1] = e paper.hear(self, kind, e) return e end
 function W:drain() local e = self.events self.events = {} return e end
 
 local function new_gang(id)
 	local d = G[id]
-	return { id = id, money = id == "player" and R.START_MONEY or d.money, hq = 1, stage = 1, members = {}, cars = { jalopy = true }, car = "jalopy", heat = 0, quiet = 0, book = {}, think = 5 }
+	return { id = id, money = id == "player" and R.START_MONEY or d.money, hq = 1, stage = 1, members = {}, cars = { jalopy = true }, car = "jalopy", heat = 0, quiet = 0, book = {}, due = {}, think = 5 }
+end
+-- первый киоск игрока, ближайший к штабу: его не отбирают никогда
+local HOME do
+	local hq, bd = city.hq[G.player.home], 1e9
+	for i, lot in ipairs(city.biz) do
+		local d = math.abs(lot.x - hq.x) + math.abs(lot.z - hq.z)
+		if lot.district == G.player.home and lot.kind == cdb.start_biz and d < bd then HOME, bd = i, d end
+	end
 end
 
 function W.new(seed)
 	local w = blank(seed)
+	w.home = HOME
+	day.set(w)
 	for i = 1, #city.biz do w.biz[i] = { level = 1, loyalty = 50 } end
 	for _, id in ipairs(G.order) do if id == "player" or G[id].enabled then w.gangs[id] = new_gang(id) end end
 	-- у игрока ближайший к штабу киоск и двое приятелей, у соперников — любимые заведения своего района
@@ -49,16 +61,15 @@ function W.new(seed)
 		end
 		return best
 	end
-	local first = near(G.player.home, { [cdb.start_biz] = true })
-	w.biz[first].owner, w.biz[first].loyalty = "player", R.LOYAL_BOUGHT
+	w.biz[HOME].owner, w.biz[HOME].loyalty = "player", R.LOYAL_BOUGHT
 	for _, id in ipairs(G.order) do
 		local g, d = w.gangs[id], G[id]
 		if g and id ~= "player" then
 			local likes = {}
-			for _, k in ipairs(d.likes) do if B[k].price < 2000 then likes[k] = true end end
+			for _, k in ipairs(d.likes) do if B[k].income < 400 then likes[k] = true end end
 			for n = 1, d.start do
 				local i = near(d.home, n <= 2 and likes or nil) or near(d.home)
-				if i and B[city.biz[i].kind].price < 5000 then w.biz[i].owner, w.biz[i].loyalty = id, R.LOYAL_BOUGHT end
+				if i and B[city.biz[i].kind].income < 1000 then w.biz[i].owner, w.biz[i].loyalty = id, R.LOYAL_BOUGHT end
 			end
 			for n = 1, d.men do w:new_member(id, n % 3 == 0 and "gunman" or "thug") end
 		end
@@ -137,6 +148,8 @@ end
 --- Человек выбыл из боя: больница, камера или насовсем.
 function W:out_of_action(m, by)
 	m.biz = nil
+	local g = self.gangs[m.gang]
+	if by ~= "police" then g.due.doctor = (g.due.doctor or 0) + eco.wage(m) * R.DOCTOR end
 	if by == "police" then m.state, m.back = "jail", self.t + R.JAIL
 	elseif self.rng:chance(R.LOST_CHANCE) then
 		local list = self.gangs[m.gang].members
@@ -178,16 +191,24 @@ function W:can_seize(gang, i)
 	local s = self.biz[i]
 	if s.owner == gang then return false, "own" end
 	if s.cap and s.cap.gang ~= gang then return false, "busy" end
+	if self:shielded(i, gang) then return false, "shield" end
+	local need = eco.closed_stage(self, gang, i)
+	if need then return false, "stage", need end
 	return true
 end
+--- Взятое не отбивают эту ночь и следующую, а первый киоск игрока — никогда. Самому игроку щиты соперников не помеха.
+function W:shielded(i, gang)
+	local s = self.biz[i]
+	return gang ~= "player" and ((i == self.home and s.owner == "player") or (s.safe or 0) >= self.day)
+end
 function W:seize(gang, i)
-	local ok, why = self:can_seize(gang, i)
-	if not ok then return false, why end
+	local ok, why, need = self:can_seize(gang, i)
+	if not ok then return false, why, need end
 	local s = self.biz[i]
 	if s.cap then return true end
 	s.cap = { gang = gang, p = 0 }
 	if s.owner then self:quarrel(gang, s.owner) end
-	police.heat(self, gang, s.owner and 2 or R.HEAT.press)
+	police.heat(self, gang, (s.owner and 2 or R.HEAT.press) * (self.phase == "day" and R.DAY_HEAT or 1))
 	self:emit("seize", { biz = i, gang = gang, owner = s.owner })
 	return true
 end
@@ -196,12 +217,27 @@ function W:take_over(i, gang, loyalty, how)
 	local s = self.biz[i]
 	local was = s.owner
 	if was then for _, m in ipairs(self:members(was, "guard", i)) do self:dismiss(m) end end
-	s.owner, s.loyalty, s.cap, s.closed, s.income = gang, loyalty, nil, nil, nil
-	if how == "seize" and s.level > 1 then s.level = s.level - 1 end
+	s.owner, s.loyalty, s.cap, s.closed, s.income, s.cut, s.safe, s.broken = gang, loyalty, nil, nil, nil, nil, nil, nil
+	if how == "seize" then
+		if s.level > 1 then s.level = s.level - 1 end
+		s.safe, s.broken = self.day + R.SHIELD, true
+	end
 	self.dirty = true
 	jobs.forget(self, i)
 	self:emit("owner", { biz = i, gang = gang, was = was, how = how })
 	if gang == "player" then self.stat[how] = (self.stat[how] or 0) + 1 end
+end
+
+--- Хозяин ушёл сам: заведение снова ничьё.
+function W:let_go(i)
+	local s = self.biz[i]
+	if not s.owner then return end
+	local was = s.owner
+	for _, m in ipairs(self:members(was, "guard", i)) do self:dismiss(m) end
+	s.owner, s.loyalty, s.cap, s.closed, s.income, s.cut, s.safe, s.broken = nil, 50, nil, nil, nil, nil, nil, nil
+	self.dirty = true
+	jobs.forget(self, i)
+	self:emit("owner", { biz = i, was = was, how = "left" })
 end
 
 local function capture(self, dt)
@@ -223,7 +259,7 @@ local function capture(self, dt)
 			if n > 0 and not stop then
 				cap.p = cap.p + dt * (1 + R.CAPTURE_HELP * (n - 1)) / (R.CAPTURE_TIME * (s.owner and 1 or R.NEUTRAL_K))
 				if cap.p >= 1 then
-					police.heat(self, cap.gang, R.HEAT.seize)
+					police.heat(self, cap.gang, R.HEAT.seize * (self.phase == "day" and R.DAY_HEAT or 1))
 					self:take_over(i, cap.gang, R.LOYAL_SEIZED, "seize")
 				end
 			elseif n == 0 then
@@ -276,27 +312,30 @@ end
 function W:step(input)
 	local dt = R.STEP
 	self.t, self.tick = self.t + dt, self.tick + 1
+	day.step(self)
 	units.control(self, input or {}, dt)
 	cars.update(self, input or {}, dt)
 	units.update(self, dt)
-	brain.raids(self, dt)
+	brain.update(self, dt)
 	capture(self, dt)
 	jobs.update(self, dt)
 	if self.tick % 30 == 0 then eco.tick(self, 1) second(self) end
 end
 
 -- ================================================================= СОХРАНЕНИЕ
--- Люди на улице не сохраняются: охрана встаёт на посты, отряд — рядом с боссом, налёты отменяются.
+-- Люди на улице не сохраняются: охрана встаёт на посты, отряд — рядом с боссом, налёты этой ночи выезжают заново.
 function W:save()
-	local s = { v = W.VERSION, t = self.t, rng = self.rng.s, next_id = self.next_id, won = self.won, stat = self.stat, gangs = {}, biz = {} }
+	local s = { v = W.VERSION, t = self.t, rng = self.rng.s, next_id = self.next_id, won = self.won, stat = self.stat, gangs = {}, biz = {},
+		last = self.last, lost = self.lost, count = self.count, mercy = self.mercy, truce = self.truce, eye = self.eye, dealt = self.dealt, jobs_seen = self.jobs_seen, news = self.news, paper = self.paper, night = brain.pack(self) }
 	s.x, s.z = self.boss.x, self.boss.z
 	for id, g in pairs(self.gangs) do
-		local q = { money = math.floor(g.money), hq = g.hq, stage = g.stage, car = g.car, cars = {}, heat = math.floor(g.heat), members = {} }
+		local q = { money = math.floor(g.money), hq = g.hq, stage = g.stage, car = g.car, cars = {}, heat = math.floor(g.heat), members = {}, due = g.due, cool = g.cool }
+		if id == "player" then q.book = g.book end
 		for k in pairs(g.cars) do q.cars[#q.cars + 1] = k end
 		for i, m in ipairs(g.members) do q.members[i] = { m.id, m.role, m.first, m.nick, m.look, m.xp, m.rank, m.state, m.biz or 0, m.back and math.ceil(m.back - self.t) or 0 } end
 		s.gangs[id] = q
 	end
-	for i, b in ipairs(self.biz) do s.biz[i] = { city.biz[i].kind, b.owner or "", b.level, math.floor(b.loyalty) } end
+	for i, b in ipairs(self.biz) do s.biz[i] = { city.biz[i].kind, b.owner or "", b.level, math.floor(b.loyalty), b.safe or 0, b.cut and b.cut[1] or 0, b.cut and b.cut[2] or 0, b.broken and 1 or 0 } end
 	return s
 end
 
@@ -309,12 +348,17 @@ function W.load(s)
 	local w = blank(num(s.rng, 1, 2147483646, 1) - 1)
 	w.t, w.won, w.stat = num(s.t, 0, 1e9, 0), s.won == true or nil, type(s.stat) == "table" and s.stat or {}
 	w.next_id = num(s.next_id, 1, 1e9, 1)
+	w.home = HOME
+	day.set(w)
 	for _, id in ipairs(G.order) do
 		if id == "player" or G[id].enabled then
 			local g, q = new_gang(id), type(s.gangs[id]) == "table" and s.gangs[id] or {}
 			g.money, g.hq, g.stage, g.heat = num(q.money, 0, 1e12, g.money), math.floor(num(q.hq, 1, 4, 1)), math.floor(num(q.stage, 1, 6, 1)), num(q.heat, 0, 100, 0)
 			for _, k in ipairs(type(q.cars) == "table" and q.cars or {}) do if CARS[k] and k ~= "police" then g.cars[k] = true end end
 			g.car = g.cars[q.car or ""] and q.car or "jalopy"
+			g.cool = q.cool and num(q.cool, 1, 5, nil) or nil
+			g.due.doctor = type(q.due) == "table" and num(q.due.doctor, 0, 1e9, 0) or 0
+			for k, v in pairs(type(q.book) == "table" and q.book or {}) do if type(k) == "string" then g.book[k] = num(v, -1e12, 1e12, 0) end end
 			for _, m in ipairs(type(q.members) == "table" and q.members or {}) do
 				if type(m) == "table" and F[m[2] or ""] and F[m[2]].price then
 					local v = { id = num(m[1], 1, 1e9, 0), gang = id, role = m[2], first = math.floor(num(m[3], 1, #NAMES.first, 1)), nick = math.floor(num(m[4], 1, #NAMES.nick, 1)), look = num(m[5], 1, 9999, 1),
@@ -334,11 +378,18 @@ function W.load(s)
 		local b = type(s.biz[i]) == "table" and s.biz[i] or {}
 		local same = b[1] == lot.kind
 		w.biz[i] = { owner = same and w.gangs[b[2] or ""] and b[2] or nil, level = same and math.floor(num(b[3], 1, R.MAX_LEVEL, 1)) or 1, loyalty = num(b[4], 0, 100, 50) }
+		local v, safe, cut = w.biz[i], num(b[5], 0, 1e6, 0), num(b[6], -1, 1, 0)
+		if v.owner and safe >= w.day then v.safe = safe end
+		v.broken = v.owner and b[8] == 1 or nil
+		if v.owner and cut ~= 0 then v.cut = { cut, num(b[7], 0, 1e6, 0) } end
 	end
 	for id, g in pairs(w.gangs) do for _, m in ipairs(g.members) do if m.biz and w.biz[m.biz].owner ~= id then m.state, m.biz = "free", nil end end end
+	day.read(w, s, num)
 	local x, z = city.collide(num(s.x, -city.LIMIT_X, city.LIMIT_X, 0), num(s.z, -city.LIMIT_Z, city.LIMIT_Z, 0), 0.6)
 	if city.solid(x, z) or not s.x then x, z = nil, nil end
 	w:enter_city(x, z)
+	brain.unpack(w, s.night)
+	for id, g in pairs(w.gangs) do g.income, g.wages = eco.budget(w, id) end -- окно газеты открывается раньше первого шага мира
 	return w
 end
 

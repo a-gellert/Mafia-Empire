@@ -160,7 +160,7 @@ function M.hurt(W, t, dmg, by)
 		W:emit("down", { unit = t, by = by })
 		if by and by.member then W:add_xp(by.member, t.role == "cop" and 6 or 12) end
 		if by and by.gang then
-			W:add_heat(by.gang, t.gang == "police" and 12 or R.HEAT.down)
+			if t.gang == "police" or not (by.order and by.order.kind == "guard") then W:add_heat(by.gang, t.gang == "police" and R.HEAT.cop or R.HEAT.down) end
 			if by.gang == "player" then for _, m in ipairs(W:members("player", "squad")) do W:add_xp(m, 3) end W.stat.down = (W.stat.down or 0) + 1 end
 		end
 		if t.member then W:out_of_action(t.member, by and by.gang) t.member.unit = nil t.member = nil end
@@ -181,7 +181,7 @@ local function shoot(W, u, t, dt)
 	if t == W.boss then p = p * 0.7 end
 	local ok = W.rng:chance(p)
 	W:emit("shot", { unit = u, target = t, hit = ok, weapon = d.weapon })
-	if d.weapon ~= "bat" then W:add_heat(u.gang, R.HEAT.shot) end
+	if d.weapon ~= "bat" and not (u.order and u.order.kind == "guard") then W:add_heat(u.gang, R.HEAT.shot) end -- охрана у своей двери не в счёт
 	if ok then M.hurt(W, t, d.damage * u.k * W.rng:range(0.85, 1.15), u) end
 end
 

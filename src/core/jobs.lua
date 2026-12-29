@@ -9,8 +9,9 @@ local function open(W, i) local o = W.biz[i].owner return (not o or o == "player
 
 function M.second(W)
 	W.offers = W.offers or {}
+	if W.phase ~= "day" then W.offers = {} return end -- ночью жители спят, взятую посылку довезти можно
 	if W.t < (W.next_job or 0) or #W.offers >= M.OFFERS then return end
-	W.next_job = W.t + (W.t < 60 and 3 or R.JOB_EVERY)
+	W.next_job = W.t + (W.t < 20 and 3 or R.JOB_EVERY)
 	-- предлагают неподалёку от босса, чтобы не бегать через весь город
 	local list = {}
 	for i, lot in ipairs(city.biz) do
@@ -32,7 +33,7 @@ function M.reward(W, a, b)
 	local p, q = city.biz[a], city.biz[b]
 	local d = sqrt((p.door_x - q.door_x) ^ 2 + (p.door_z - q.door_z) ^ 2)
 	local stage = W.gangs.player.stage
-	return floor((R.JOB_BASE + d * 0.35 * R.JOB_K) * (1 + 0.6 * (stage - 1)) / 5 + 0.5) * 5, d
+	return floor((R.JOB_BASE + d * 0.35 * R.JOB_K) * (1 + R.JOB_STAGE * (stage - 1)) / 5 + 0.5) * 5, d
 end
 
 function M.take(W, i)

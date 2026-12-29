@@ -3,6 +3,8 @@ local app = require("src.app")
 local eco = require("src.core.economy")
 local city = require("src.core.city")
 local units = require("src.core.units")
+local day = require("src.core.day")
+local R = require("src.data.rules")
 local M = {}
 
 local run = {}
@@ -30,13 +32,23 @@ function run.district(W, _, v) for i, l in ipairs(city.biz) do if l.district == 
 function run.level(W, _, v) for _, s in ipairs(W.biz) do s.level = tonumber(v) end end
 function run.crew(W, _, role, n) for _ = 1, tonumber(n or 1) do W:join(W:new_member("player", role)) end end
 function run.heat(W, _, v) W.gangs.player.heat = tonumber(v) end
---- raid:<банда> — налёт на ближайшее к боссу заведение игрока
+--- clock:<секунда суток 0..480>; dusk и dawn — за мгновение до плана на ночь и до газеты
+function run.clock(W, _, v, d) W.t = day.time(tonumber(d) or W.day, tonumber(v)) day.set(W) end
+function run.dusk(W, _, d) run.clock(W, nil, R.DUSK - 0.1, d) end
+function run.dawn(W, _, d) run.clock(W, nil, R.DAY - 0.1, d) end
+--- eye:<банда>:<район> — ближайшей ночью она поедет туда
+function run.eye(W, _, gang, d) W.eye = { gang = gang, district = d or "rust" } end
+--- card:<решение> — следующая газета выйдет с ним
+function run.card(W, _, id) W.dealt = {} for k in pairs(require("src.core.events").cards) do W.dealt[k] = k ~= id and 1e6 or nil end end
+function run.loyal(W, _, v) for i, s in ipairs(W.biz) do if s.owner == "player" and i ~= W.home then s.loyalty = tonumber(v) end end end
+--- raid:<банда> — ночной налёт на ближайшее к боссу заведение игрока
 function run.raid(W, _, gang)
+	if W.phase ~= "night" then run.clock(W, nil, R.DUSK + 5) end
 	local best, bd
 	for i, s in ipairs(W.biz) do
 		local l = city.biz[i]
 		local d = (l.x - W.boss.x) ^ 2 + (l.z - W.boss.z) ^ 2
-		if s.owner == "player" and (not bd or d < bd) then best, bd = i, d end
+		if s.owner == "player" and i ~= W.home and (not bd or d < bd) then best, bd = i, d end
 	end
 	for _ = 1, 3 do W:new_member(gang, "gunman") end
 	if best then require("src.core.brain").raid(W, W.gangs[gang], best, 3) end

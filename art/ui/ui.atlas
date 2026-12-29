@@ -152,6 +152,15 @@ images {
   image: "/art/ui/ui/i_volley.png"
 }
 images {
+  image: "/art/ui/ui/i_sun.png"
+}
+images {
+  image: "/art/ui/ui/i_moon.png"
+}
+images {
+  image: "/art/ui/ui/i_news.png"
+}
+images {
   image: "/art/ui/ui/i_exit.png"
 }
 images {

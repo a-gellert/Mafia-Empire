@@ -31,14 +31,15 @@ function M.list(W)
 		local s = W.biz[i]
 		if jobs.offered(W, i) and not W.job then add("job", true, nil, nil, i) end
 		if s.owner == "player" then
-			local ok, why, price = eco.can_upgrade(W, "player", i)
-			if why ~= "max" then add("upgrade", ok, why, price, i) end
+			if s.broken then local ok, why, price = eco.can_fix(W, "player", i) add("fix", ok, why, price, i) end
+			local ok, why, price, need = eco.can_upgrade(W, "player", i)
+			if why ~= "max" and why ~= "broken" then add("upgrade", ok, why, price, i, need) end
 			local n, cap = #W:guards(i), W:guard_cap(i)
 			if n < cap then add("post", #W:members("player", "squad") + #W:members("player", "free") > 0, "nobody", nil, i, n .. "/" .. cap) end
 			if n > 0 then add("unpost", true, nil, nil, i, n .. "/" .. cap) end
 		else
-			if not s.owner then local ok, why, price = eco.can_buy(W, "player", i) add("buy", ok, why, price, i) end
-			if not s.cap then add(s.owner and "attack" or "press", true, nil, nil, i) end
+			if not s.owner then local ok, why, price, need = eco.can_buy(W, "player", i) add("buy", ok, why, price, i, need) end
+			if not s.cap then local ok, why, need = W:can_seize("player", i) add(s.owner and "attack" or "press", ok, why, nil, i, need) end
 		end
 	elseif M.at_hq(W) then
 		local ok, why, price, need = eco.can_hq(W, "player")
@@ -55,6 +56,7 @@ function M.run(W, id, arg)
 	elseif id == "job" then return jobs.take(W, arg)
 	elseif id == "buy" then return eco.buy(W, "player", arg)
 	elseif id == "press" or id == "attack" then return W:seize("player", arg)
+	elseif id == "fix" then return eco.fix(W, "player", arg)
 	elseif id == "upgrade" then return eco.upgrade(W, "player", arg)
 	elseif id == "post" then return W:post(arg)
 	elseif id == "unpost" then return W:unpost(arg)

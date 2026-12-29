@@ -10,6 +10,7 @@ local actions = require("src.core.actions")
 local police = require("src.core.police")
 local cars = require("src.core.cars")
 local units = require("src.core.units")
+local day = require("src.core.day")
 local cam = require("src.view.camera")
 local G = require("src.data.gangs_db")
 local B = require("src.data.business_db")
@@ -30,8 +31,11 @@ function M.gang_text(id) local c = GANG[id or "neutral"] return vmath.vector4(c.
 
 M.ACTION = {
 	buy = { "i_money", "main" }, press = { "i_hand", "dark" }, attack = { "i_fist", "red" }, upgrade = { "i_up", "main" }, post = { "i_shield", "dark" }, unpost = { "i_minus", "dark" }, job = { "i_letter", "green" },
-	hq = { "i_home", "main" }, crew = { "i_crew", "green" }, enter = { "i_enter", "dark" }, exit = { "i_exit", "dark" },
+	fix = { "i_garage", "main" }, hq = { "i_home", "main" }, crew = { "i_crew", "green" }, enter = { "i_enter", "dark" }, exit = { "i_exit", "dark" },
 }
+
+--- Ключ подсказки о пользе заведения: порт до «Дона» работает как склад.
+function M.perk(W, kind) return "pb_" .. kind .. (kind == "port" and W.gangs.player.stage < R.PORT_STAGE and "_early" or "") end
 
 -- ================================================================== ПОСТОЯННОЕ
 local ui = {}
@@ -43,19 +47,27 @@ function M.build()
 	K.open("hud")
 	local top = V.h - 26
 	-- деньги и звание
-	K.box(26, top, 372, 132, "plate", nil, { pivot = "nw" })
+	K.box(26, top, 372, 160, "plate", nil, { pivot = "nw" })
 	K.icon(72, top - 45, 58, "i_money", C.gold)
 	ui.money = K.text(112, top - 44, money(p.money), 50, C.gold, { pivot = "w", w = 270 })
-	ui.income = K.text(50, top - 98, "", 28, C.green, { pivot = "w", w = 330 })
+	ui.income = K.text(50, top - 96, "", 28, C.green, { pivot = "w", w = 330 })
+	ui.bill = K.text(50, top - 130, "", 24, C.dim, { pivot = "w", w = 330 })
+	top = top - 28
 	K.box(26, top - 142, 372, 88, "plate", nil, { pivot = "nw" })
 	K.icon(64, top - 170, 38, "i_star", C.gold)
 	K.text(92, top - 169, t("s_" .. STAGES[p.stage].id), 30, C.text, { pivot = "w", w = 290 })
 	ui.goal = K.text(50, top - 206, "", 24, C.dim, { pivot = "w", w = 330 })
-	-- район
+	top = top + 28
+	-- часы и район
 	local cx = V.tall and V.w / 2 or V.w / 2
-	local dy = V.tall and top - 270 or top
+	local dy = V.tall and top - 298 or top
 	ui.dx, ui.dy = cx, dy
-	K.box(cx, dy, 430, 88, "plate", nil, { pivot = "n" })
+	K.box(cx, dy, 430, 126, "plate", nil, { pivot = "n" })
+	ui.sun, ui.moon = K.icon(cx - 172, dy - 28, 40, "i_sun", C.gold), K.icon(cx - 172, dy - 28, 38, "i_moon", C.blue)
+	ui.day = K.text(cx - 144, dy - 28, "", 27, C.text, { pivot = "w", w = 150 })
+	ui.left = K.text(cx + 192, dy - 28, "", 25, C.dim, { pivot = "e", w = 180 })
+	dy = dy - 38
+	ui.by = dy - 62
 	ui.district = K.text(cx, dy - 30, "", 30, C.text, { w = 390 })
 	ui.shares = {}
 	K.box(cx, dy - 62, 386, 20, "bar_bg")
@@ -177,11 +189,11 @@ local function world(W)
 		end
 	end
 	gui.set_enabled(ui.cap_n, shown or false)
-	-- цель поручения за краем экрана
-	local j = W.job
+	-- цель за краем экрана: выбранная в плане на ночь или поручение
+	local aim = W.goal or W.job and W.job.to
 	local on = false
-	if j then
-		local lot = city.biz[j.to]
+	if aim then
+		local lot = city.biz[aim]
 		local x, y, d = screen(lot.door_x, 1, lot.door_z)
 		if d < 0 or x < 60 or x > V.w - 60 or y < 60 or y > V.h - 60 then
 			on = true
@@ -219,13 +231,13 @@ local function place_card(W, list)
 			local tx = lx + 108
 			local _, k = K.text(tx, ty, t("b_" .. lot.kind), 36, C.text, { pivot = "w", w = w * 0.42 })
 			for q = 1, R.MAX_LEVEL do K.box(tx + 10 + (q - 1) * 26, ty - 38, 24, 24, "pip", q <= s.level and C.gold or hex("5c4a58")) end
-			K.text(tx + 90, ty - 38, t("g_" .. (s.owner or "neutral")), 26, M.gang_text(s.owner), { pivot = "w", w = w * 0.34 })
+			K.text(tx + 16 + R.MAX_LEVEL * 26, ty - 38, t("g_" .. (s.owner or "neutral")), 26, M.gang_text(s.owner), { pivot = "w", w = w * 0.3 })
 			local inc = eco.biz_income(W, i)
-			K.text(x + w / 2 - 26, ty, "+" .. t("per_min", money(inc)), 36, s.closed and C.red or C.green, { pivot = "e", w = w * 0.34 })
+			K.text(x + w / 2 - 26, ty, "+" .. t("per_min", money(inc)), 36, (s.closed or s.broken) and C.red or C.green, { pivot = "e", w = w * 0.34 })
 			local n = s.owner and #W:guards(i) or 0
-			K.text(x + w / 2 - 26, ty - 38, s.closed and t("i_closed") or t("guards") .. ": " .. n, 26, n > 0 and s.owner ~= "player" and C.red or C.dim, { pivot = "e", w = w * 0.3 })
+			K.text(x + w / 2 - 26, ty - 38, s.closed and t("i_closed") or s.broken and t("i_broken") or t("guards") .. ": " .. n, 26, n > 0 and s.owner ~= "player" and C.red or C.dim, { pivot = "e", w = w * 0.3 })
 			local d = B[lot.kind]
-			if i18n.has("pb_" .. lot.kind) and d.perk then K.text(tx, ty - 72, t("pb_" .. lot.kind), 23, C.dim, { pivot = "w", w = w - 150 }) end
+			if i18n.has("pb_" .. lot.kind) and d.perk then K.text(tx, ty - 72, t(M.perk(W, lot.kind)), 23, C.dim, { pivot = "w", w = w - 150 }) end
 		else
 			local g = W.gangs.player
 			K.box(lx + 44, ty - 28, 92, 92, "pin", GANG.player)
@@ -258,7 +270,7 @@ local function place(W)
 	local s = { tostring(actions.place(W) or "-"), tostring(W.gangs.player.hq) }
 	for _, a in ipairs(list) do s[#s + 1] = a.id .. tostring(a.ok) .. tostring(a.price) .. tostring(a.extra) end
 	local i = actions.place(W)
-	if i then local b = W.biz[i] s[#s + 1] = tostring(b.owner) .. b.level .. floor(b.income or 0) .. tostring(b.closed) .. #W:guards(i) end
+	if i then local b = W.biz[i] s[#s + 1] = tostring(b.owner) .. b.level .. floor(b.income or 0) .. tostring(b.closed) .. tostring(b.broken) .. #W:guards(i) end
 	s = table.concat(s, "|")
 	if s ~= ui.sig then
 		local fresh = ui.sig ~= nil and M.list ~= nil and #M.list == 0
@@ -286,7 +298,7 @@ local function squad(W)
 		ui.sq = s
 		K.open("squad").passive = true
 		ui.men = {}
-		local y0 = V.h - 26 - 142 - 88 - 44
+		local y0 = V.h - 26 - 28 - 142 - 88 - 44
 		for i, m in ipairs(list) do
 			local y = y0 - (i - 1) * 62
 			K.box(56, y, 58, 58, "pin", GANG.player)
@@ -306,7 +318,10 @@ local function hint(W)
 	local i = actions.place(W)
 	if i and W.biz[i].cap and W.biz[i].cap.gang == "player" then return t(W.biz[i].cap.stop and "t_guards" or "t_seize") end
 	if W.job then return (s.jobs or 0) < 2 and t("t_deliver") or nil end
+	if W.goal then return t("t_goal", t("b_" .. city.biz[W.goal].kind)) end
+	if i and W.biz[i].broken and W.biz[i].owner == "player" then return t("t_fix") end
 	if p.stage > 1 then return nil end
+	if W.phase == "night" then return t("t_night") end
 	if W.t < 14 and not s.jobs then return t(app.touch and "t_move_touch" or "t_move_key") end
 	if (s.jobs or 0) < 1 then return t("t_job") end
 	if eco.count(W, "player") < 3 then return t("t_buy") end
@@ -343,7 +358,7 @@ local function push(dt)
 	if ui.moved then
 		ui.moved = nil
 		for i, q in ipairs(notes) do
-			local p = v3(ui.dx, ui.dy - 128 - (i - 1 + (ui.h and 1.15 or 0)) * 64, 0)
+			local p = v3(ui.dx, ui.dy - 166 - (i - 1 + (ui.h and 1.15 or 0)) * 64, 0)
 			if q.fresh then q.fresh = nil gui.set_position(q.root, p) K.pop(q.root, 0.7, 0.22) else gui.animate(q.root, "position", p, gui.EASING_OUTQUAD, 0.18) end
 		end
 	end
@@ -371,9 +386,21 @@ function M.tick(dt)
 	ui.slow = 0.12
 	place(W)
 	squad(W)
-	local net = (p.income or 0) - (p.wages or 0)
-	local inc = (net >= 0 and "+" or "-") .. t("per_min", money(abs(net)))
-	if inc ~= ui.inc then ui.inc = inc K.retext(ui.income, inc, 28, 330) gui.set_color(ui.income, net >= 0 and C.green or C.red) end
+	local inc = "+" .. t("per_min", money(p.income or 0))
+	if inc ~= ui.inc then ui.inc = inc K.retext(ui.income, inc, 28, 330) end
+	local owe = day.bill(W)
+	if owe ~= ui.owe then ui.owe = owe K.retext(ui.bill, owe > 0 and t("at_dawn") .. " -" .. money(owe) or "", 24, 330) end
+	local short = owe > p.money
+	if short ~= ui.short then ui.short = short gui.set_color(ui.bill, short and C.red or C.dim) end
+	local dark = W.clock >= R.DUSK
+	local left = max(0, math.ceil(day.left(W)))
+	local clock = t(dark and "to_paper" or "to_night", ("%d:%02d"):format(floor(left / 60), left % 60))
+	if clock ~= ui.clock then ui.clock = clock K.retext(ui.left, clock, 25, 180) end
+	if W.day ~= ui.dn or dark ~= ui.dark then
+		ui.dn, ui.dark = W.day, dark
+		K.retext(ui.day, t("day_n", W.day), 27, 150)
+		gui.set_enabled(ui.sun, not dark) gui.set_enabled(ui.moon, dark)
+	end
 	local need = eco.next_stage(W)
 	local g = t("top")
 	if need then
@@ -396,21 +423,22 @@ function M.tick(dt)
 				local ww = 376 * q.k
 				gui.set_enabled(q.n, ww > 1)
 				gui.set_size(q.n, v3(max(1, ww), 12, 0))
-				gui.set_position(q.n, v3(x, ui.dy - 62, 0))
+				gui.set_position(q.n, v3(x, ui.by, 0))
 				x = x + ww
 			end
 		end
 	end
 	local st = police.stars(W)
 	if st ~= ui.st then ui.st = st for i = 1, 3 do gui.set_enabled(ui.stars[i], i <= st) end end
-	local h = app.popup and nil or hint(W)
+	local h
+	if not app.popup then h = hint(W) end
 	if h ~= ui.h then
 		ui.h = h
 		K.close("hint")
 		if h then
 			K.open("hint").passive = true
 			local tw = min(V.w - 160, K.text_w(h, 32))
-			local y = ui.dy - 126
+			local y = ui.dy - 164
 			K.box(V.w / 2, y, tw + 64, 62, "paper")
 			K.text(V.w / 2, y + 1, h, 32, hex("3a2430"), { w = V.w - 180, flat = true })
 			K.slide(K.groups.hint.node, 0, 30, 0.2)
